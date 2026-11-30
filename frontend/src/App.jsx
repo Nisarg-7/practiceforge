@@ -2,7 +2,9 @@ import { Link, Navigate, Route, Routes } from "react-router-dom";
 
 import ProtectedRoute from "./auth/ProtectedRoute";
 import Layout from "./components/Layout";
+import CreateProblemPage from "./pages/CreateProblemPage";
 import LoginPage from "./pages/LoginPage";
+import ProblemDetailPage from "./pages/ProblemDetailPage";
 import ProblemsPage from "./pages/ProblemsPage";
 import RegisterPage from "./pages/RegisterPage";
 
@@ -26,6 +28,14 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<Layout />}>
           <Route path="/problems" element={<ProblemsPage />} />
+          <Route path="/problems/:id" element={<ProblemDetailPage />} />
+        </Route>
+      </Route>
+
+      {/* Role-restricted route (cosmetic: the API enforces the real rule). */}
+      <Route element={<ProtectedRoute roles={["INSTRUCTOR", "ADMIN"]} />}>
+        <Route element={<Layout />}>
+          <Route path="/problems/new" element={<CreateProblemPage />} />
         </Route>
       </Route>
 
