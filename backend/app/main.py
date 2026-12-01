@@ -6,6 +6,7 @@ from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.problems import router as problems_router
+from app.api.submissions import router as submissions_router
 from app.api.topics import router as topics_router
 from app.api.users import router as users_router
 from app.core.config import settings
@@ -30,3 +31,4 @@ app.include_router(users_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 app.include_router(topics_router, prefix="/api/v1")
 app.include_router(problems_router, prefix="/api/v1")
+app.include_router(submissions_router, prefix="/api/v1")
