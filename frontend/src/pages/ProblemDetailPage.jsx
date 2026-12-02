@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
+import SolvePanel from "../components/SolvePanel";
 
 import { getErrorMessage } from "../api/client";
 import { addTestCase, getProblem, updateProblem } from "../api/problems";
@@ -97,6 +98,8 @@ export default function ProblemDetailPage() {
           </div>
         )}
       </section>
+
+            <SolvePanel key={problem.id} problemId={problem.id} />
 
       {canManage && (
         <ManagePanel
