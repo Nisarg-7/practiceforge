@@ -16,7 +16,7 @@ const LABEL = {
   COMPILE_ERROR: "Compile/Syntax Error",
 };
 
-function Badge({ verdict }) {
+export function Badge({ verdict }) {
   return (
     <span className={`rounded px-2 py-0.5 text-xs font-medium ${STYLE[verdict] ?? "bg-gray-100"}`}>
       {LABEL[verdict] ?? verdict}
