@@ -1,9 +1,17 @@
 from collections.abc import Generator
 
 import pytest
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
+from app.models.audit_log import AuditLog
+from app.models.problem import Problem
+from app.models.topic import Topic
+from app.models.user import User
+
+TEST_EMAIL_PATTERN = "%@pytest.example.com"
+TEST_TOPIC_PATTERN = "pt-%"
 
 
 @pytest.fixture
@@ -15,3 +23,17 @@ def db() -> Generator[Session, None, None]:
     finally:
         session.rollback()
         session.close()
+
+
+@pytest.fixture(autouse=True)
+def cleanup_test_data() -> Generator[None, None, None]:
+    """After every test, remove everything created by test users (order matters: FKs)."""
+    yield
+    with SessionLocal() as session:
+        test_user_ids = select(User.id).where(User.email.like(TEST_EMAIL_PATTERN))
+        session.execute(delete(AuditLog).where(AuditLog.user_id.in_(test_user_ids)))
+        # Deleting problems also cascades to their test cases, topics links and submissions.
+        session.execute(delete(Problem).where(Problem.author_id.in_(test_user_ids)))
+        session.execute(delete(Topic).where(Topic.name.like(TEST_TOPIC_PATTERN)))
+        session.execute(delete(User).where(User.email.like(TEST_EMAIL_PATTERN)))
+        session.commit()
