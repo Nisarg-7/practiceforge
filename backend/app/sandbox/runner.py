@@ -1,0 +1,207 @@
+"""Run untrusted Python code in a locked-down, throw-away Docker container.
+
+This module only RUNS code and reports what happened. Turning that into a verdict
+(Accepted / Wrong Answer ...) is the grader's job (Day 14). AI is never involved.
+"""
+
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from enum import Enum
+
+IMAGE = "practiceforge-sandbox:1"
+CONTAINER_LABEL = "practiceforge.sandbox=1"
+
+MAX_CODE_BYTES = 200_000  # 50,000 characters can be up to 200,000 bytes of UTF-8
+MAX_STDOUT_BYTES = 64 * 1024
+MAX_STDERR_BYTES = 16 * 1024
+# Starting a container takes a moment, so the hard kill happens at limit + this grace.
+STARTUP_GRACE_MS = 1000
+PIDS_LIMIT = 64
+
+COMPILE_ERROR_EXIT = 97
+PROTOCOL_ERROR_EXIT = 98
+
+
+class SandboxStatus(str, Enum):
+    OK = "OK"
+    COMPILE_ERROR = "COMPILE_ERROR"
+    RUNTIME_ERROR = "RUNTIME_ERROR"
+    TIME_LIMIT = "TIME_LIMIT"
+    MEMORY_LIMIT = "MEMORY_LIMIT"
+    OUTPUT_LIMIT = "OUTPUT_LIMIT"
+    INTERNAL_ERROR = "INTERNAL_ERROR"  # our infrastructure failed, not the user's code
+
+
+@dataclass(frozen=True)
+class SandboxResult:
+    status: SandboxStatus
+    stdout: str
+    stderr: str
+    exit_code: int | None
+    time_ms: int  # wall time, includes container start-up
+
+
+def _docker_command(name: str, memory_limit_mb: int) -> list[str]:
+    memory = f"{memory_limit_mb}m"
+    # A list of arguments, never a shell string: user data can never become a command.
+    return [
+        "docker", "run",
+        "--name", name,                       # so we can inspect and delete it ourselves
+        "--label", CONTAINER_LABEL,           # so leftovers are easy to find
+        "--pull", "never",                    # never download images at run time
+        "-i",                                 # keep stdin open (code and input go through it)
+        "--network", "none",                  # no network at all
+        "--memory", memory,                   # hard memory limit
+        "--memory-swap", memory,              # same value = no swap
+        "--cpus", "1",                        # at most one CPU
+        "--pids-limit", str(PIDS_LIMIT),      # stops fork bombs
+        "--read-only",                        # the whole filesystem is read-only...
+        "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m",  # ...except a tiny in-memory /tmp
+        "--cap-drop", "ALL",                  # no root powers
+        "--security-opt", "no-new-privileges",  # cannot gain privileges later
+        "--ulimit", "nofile=64:64",           # few open files
+        "--ulimit", "core=0",                 # no core dumps
+        "--user", "10001:10001",              # never root
+        IMAGE,
+    ]
+
+
+def _read_capped(stream, limit: int, sink: bytearray, overflow: threading.Event) -> None:
+    """Copy a pipe into memory, but never more than `limit` bytes."""
+    try:
+        while True:
+            chunk = stream.read1(65536)
+            if not chunk:
+                return
+            room = limit - len(sink)
+            if len(chunk) > room:
+                sink.extend(chunk[: max(room, 0)])
+                overflow.set()
+                return
+            sink.extend(chunk)
+    except (OSError, ValueError):
+        return
+
+
+def _remove_container(name: str) -> None:
+    try:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def _inspect(name: str) -> tuple[bool, int, bool] | None:
+    """Return (oom_killed, exit_code, ever_started), or None if the container is unknown."""
+    try:
+        done = subprocess.run(
+            ["docker", "inspect", "-f",
+             "{{.State.OOMKilled}} {{.State.ExitCode}} {{.State.StartedAt}}", name],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    parts = done.stdout.split()
+    if done.returncode != 0 or len(parts) != 3:
+        return None
+    return parts[0] == "true", int(parts[1]), not parts[2].startswith("0001-")
+
+
+def _text(data: bytearray) -> str:
+    return bytes(data).decode("utf-8", errors="replace")
+
+
+def run_python(
+    code: str,
+    stdin_data: str = "",
+    *,
+    time_limit_ms: int = 2000,
+    memory_limit_mb: int = 128,
+) -> SandboxResult:
+    code_bytes = code.encode("utf-8")
+    if not code_bytes or len(code_bytes) > MAX_CODE_BYTES:
+        raise ValueError(f"Code must be 1 to {MAX_CODE_BYTES} bytes")
+
+    payload = f"{len(code_bytes)}\n".encode("ascii") + code_bytes + stdin_data.encode("utf-8")
+    name = f"pf-sbx-{uuid.uuid4().hex[:16]}"
+    started = time.monotonic()
+    out, err = bytearray(), bytearray()
+    overflow = threading.Event()
+
+    try:
+        proc = subprocess.Popen(
+            _docker_command(name, memory_limit_mb),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        return SandboxResult(SandboxStatus.INTERNAL_ERROR, "", f"Cannot start docker: {exc}", None, 0)
+
+    readers = [
+        threading.Thread(target=_read_capped, args=(proc.stdout, MAX_STDOUT_BYTES, out, overflow), daemon=True),
+        threading.Thread(target=_read_capped, args=(proc.stderr, MAX_STDERR_BYTES, err, overflow), daemon=True),
+    ]
+    for reader in readers:
+        reader.start()
+
+    try:
+        try:
+            proc.stdin.write(payload) #type: ignore 
+            proc.stdin.close() #type: ignore 
+        except OSError:
+            pass  # the container already exited; its exit code tells the story
+
+        deadline = started + (time_limit_ms + STARTUP_GRACE_MS) / 1000
+        killed: str | None = None
+        while proc.poll() is None:
+            if overflow.is_set():
+                killed = "output"
+                break
+            if time.monotonic() > deadline:
+                killed = "time"
+                break
+            time.sleep(0.01)
+        if killed is None and overflow.is_set():
+            killed = "output"
+
+        if killed:
+            _remove_container(name)  # kills it for good (SIGKILL)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        for reader in readers:
+            reader.join(timeout=5)
+
+        elapsed = int((time.monotonic() - started) * 1000)
+        stdout, stderr = _text(out), _text(err)
+
+        if killed == "time":
+            return SandboxResult(SandboxStatus.TIME_LIMIT, stdout, stderr, None, elapsed)
+        if killed == "output":
+            return SandboxResult(SandboxStatus.OUTPUT_LIMIT, stdout, stderr, None, elapsed)
+
+        info = _inspect(name)
+        if info is None or not info[2]:
+            # The container never ran: image missing, Docker down, runtime error...
+            return SandboxResult(
+                SandboxStatus.INTERNAL_ERROR, stdout, stderr or "Container did not start", None, elapsed
+            )
+        oom_killed, exit_code, _ = info
+
+        if oom_killed:
+            status = SandboxStatus.MEMORY_LIMIT
+        elif exit_code == 0:
+            status = SandboxStatus.OK
+        elif exit_code == COMPILE_ERROR_EXIT:
+            status = SandboxStatus.COMPILE_ERROR
+        elif exit_code == PROTOCOL_ERROR_EXIT:
+            status = SandboxStatus.INTERNAL_ERROR
+        else:
+            status = SandboxStatus.RUNTIME_ERROR
+        return SandboxResult(status, stdout, stderr, exit_code, elapsed)
+    finally:
+        # Always destroy the container, even if something above raised.
+        _remove_container(name)
