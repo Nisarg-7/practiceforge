@@ -4,22 +4,32 @@ import pytest
 
 from app.models.audit_log import AuditOutcome
 from app.models.user import Role
+from app.sandbox.runner import SandboxResult, SandboxStatus
 from helpers import audit_rows, bearer, client, make_user
+from test_sandbox import _image_ready
 
 PROBLEMS = "/api/v1/problems"
 SUBMISSIONS = "/api/v1/submissions"
 
-HIDDEN_INPUT = "10 20"
-HIDDEN_EXPECTED = "SECRET-42"
+# Echo problem: print the input line. Visible test "hello", hidden test "QUOKKA-SECRET".
+HIDDEN_VALUE = "QUOKKA-SECRET"
+CORRECT = "print(input())"
+WRONG = 'print("hello")'  # passes the visible test, fails the hidden one
+
+needs_image = pytest.mark.skipif(
+    not _image_ready(),
+    reason="Build the image first: docker build -t practiceforge-sandbox:1 sandbox/",
+)
 
 
-def setup_problem(author, published: bool = True, with_tests: bool = True) -> str:
-    """Create a problem with one visible test (expects 3) and one hidden test (expects SECRET-42)."""
+def setup_problem(
+    author, published: bool = True, with_tests: bool = True, time_limit_ms: int = 2000
+) -> str:
     body = {
-        "title": "Stub Problem",
-        "statement_md": "Print the sum.",
+        "title": "Echo",
+        "statement_md": "Print the input line.",
         "difficulty": "EASY",
-        "time_limit_ms": 2000,
+        "time_limit_ms": time_limit_ms,
         "memory_limit_mb": 128,
         "is_published": False,
         "topics": [f"pt-{uuid.uuid4().hex[:8]}"],
@@ -30,8 +40,8 @@ def setup_problem(author, published: bool = True, with_tests: bool = True) -> st
 
     if with_tests:
         cases = [
-            {"input_data": "1 2", "expected_output": "3", "is_hidden": False},
-            {"input_data": HIDDEN_INPUT, "expected_output": HIDDEN_EXPECTED, "is_hidden": True},
+            {"input_data": "hello", "expected_output": "hello", "is_hidden": False},
+            {"input_data": HIDDEN_VALUE, "expected_output": HIDDEN_VALUE, "is_hidden": True},
         ]
         for case in cases:
             added = client.post(
@@ -45,7 +55,7 @@ def setup_problem(author, published: bool = True, with_tests: bool = True) -> st
     return problem_id
 
 
-def send(user, problem_id: str, kind: str, code: str = "print(3)"):
+def send(user, problem_id: str, kind: str, code: str = CORRECT):
     return client.post(
         f"{PROBLEMS}/{problem_id}/{kind}", json={"code": code}, headers=bearer(user.token)
     )
@@ -58,11 +68,11 @@ def test_submit_requires_login() -> None:
     assert response.status_code == 401
 
 
+@needs_image
 def test_run_uses_only_visible_tests() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     student = make_user()
-    problem_id = setup_problem(instructor)
-    response = send(student, problem_id, "run")
+    response = send(student, setup_problem(instructor), "run")
     assert response.status_code == 202
     body = response.json()
     assert body["kind"] == "RUN"
@@ -72,27 +82,27 @@ def test_run_uses_only_visible_tests() -> None:
     assert all(not r["is_hidden"] for r in body["results"])
 
 
+@needs_image
 def test_submit_uses_all_tests_and_final_verdict() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     student = make_user()
     problem_id = setup_problem(instructor)
 
-    wrong = send(student, problem_id, "submit", "print(3)").json()
+    wrong = send(student, problem_id, "submit", WRONG).json()
     assert [r["verdict"] for r in wrong["results"]] == ["ACCEPTED", "WRONG_ANSWER"]
     assert wrong["final_verdict"] == "WRONG_ANSWER"
 
-    right = send(student, problem_id, "submit", f"print(3)  # {HIDDEN_EXPECTED}").json()
+    right = send(student, problem_id, "submit", CORRECT).json()
     assert right["final_verdict"] == "ACCEPTED"
     assert len(right["results"]) == 2
 
 
+@needs_image
 def test_student_response_hides_hidden_test_details() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     student = make_user()
-    problem_id = setup_problem(instructor)
-    response = send(student, problem_id, "submit")
-    assert HIDDEN_EXPECTED not in response.text
-    assert HIDDEN_INPUT not in response.text
+    response = send(student, setup_problem(instructor), "submit", WRONG)
+    assert HIDDEN_VALUE not in response.text
 
     hidden = [r for r in response.json()["results"] if r["is_hidden"]]
     assert len(hidden) == 1
@@ -101,29 +111,29 @@ def test_student_response_hides_hidden_test_details() -> None:
     assert hidden[0]["expected_output"] is None
     assert hidden[0]["actual_output"] is None
 
-    # The same masking applies when the student reads it again later.
     again = client.get(f"{SUBMISSIONS}/{response.json()['id']}", headers=bearer(student.token))
-    assert HIDDEN_EXPECTED not in again.text
+    assert HIDDEN_VALUE not in again.text
 
 
+@needs_image
 def test_author_and_admin_see_hidden_details() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     admin = make_user(Role.ADMIN)
     student = make_user()
-    submission_id = send(student, setup_problem(instructor), "submit").json()["id"]
+    submission_id = send(student, setup_problem(instructor), "submit", WRONG).json()["id"]
     for viewer in (instructor, admin):
         response = client.get(f"{SUBMISSIONS}/{submission_id}", headers=bearer(viewer.token))
         assert response.status_code == 200
-        assert HIDDEN_EXPECTED in response.text
-        assert HIDDEN_INPUT in response.text
+        assert HIDDEN_VALUE in response.text
 
 
+@needs_image
 def test_student_cannot_use_unpublished_problem() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     student = make_user()
     problem_id = setup_problem(instructor, published=False)
     assert send(student, problem_id, "submit").status_code == 404
-    assert send(instructor, problem_id, "submit").status_code == 202  # the author may test their own draft
+    assert send(instructor, problem_id, "submit").status_code == 202  # the author may test a draft
 
 
 def test_problem_without_tests_rejected() -> None:
@@ -149,6 +159,7 @@ def test_invalid_code_rejected(body: dict) -> None:
     assert response.status_code == 422
 
 
+@needs_image
 def test_submission_is_audited() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     student = make_user()
@@ -157,8 +168,55 @@ def test_submission_is_audited() -> None:
     assert ("submission.create", AuditOutcome.ALLOWED) in actions
 
 
+# ---------- real verdicts end to end ----------
+
+@needs_image
+def test_syntax_error_gives_compile_error() -> None:
+    instructor = make_user(Role.INSTRUCTOR)
+    student = make_user()
+    body = send(student, setup_problem(instructor), "run", "def broken(:").json()
+    assert body["final_verdict"] == "COMPILE_ERROR"
+    assert body["results"][0]["verdict"] == "COMPILE_ERROR"
+    assert "SyntaxError" in body["results"][0]["error_output"]
+
+
+@needs_image
+def test_crash_gives_runtime_error() -> None:
+    instructor = make_user(Role.INSTRUCTOR)
+    student = make_user()
+    body = send(student, setup_problem(instructor), "run", "print(1 / 0)").json()
+    assert body["final_verdict"] == "RUNTIME_ERROR"
+    assert "ZeroDivisionError" in body["results"][0]["error_output"]
+
+
+@needs_image
+def test_infinite_loop_gives_time_limit() -> None:
+    instructor = make_user(Role.INSTRUCTOR)
+    student = make_user()
+    problem_id = setup_problem(instructor, time_limit_ms=100)
+    body = send(student, problem_id, "submit", "while True:\n    pass").json()
+    assert body["final_verdict"] == "TIME_LIMIT"
+    assert all(r["verdict"] == "TIME_LIMIT" for r in body["results"])
+
+
+def test_infrastructure_failure_is_not_a_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken_docker(*args, **kwargs) -> SandboxResult:
+        return SandboxResult(SandboxStatus.INTERNAL_ERROR, "", "SECRET-INFRA-DETAIL", None, 0)
+
+    monkeypatch.setattr("app.services.grading.run_python", broken_docker)
+    instructor = make_user(Role.INSTRUCTOR)
+    student = make_user()
+    response = send(student, setup_problem(instructor), "submit")
+    assert response.status_code == 202
+    body = response.json()
+    assert body["status"] == "FAILED_INTERNAL"
+    assert body["final_verdict"] is None
+    assert "SECRET-INFRA-DETAIL" not in response.text  # details stay in the server log
+
+
 # ---------- reading submissions (object-level authorization) ----------
 
+@needs_image
 def test_student_sees_only_own_submissions() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     one = make_user()
@@ -179,6 +237,7 @@ def test_student_sees_only_own_submissions() -> None:
     }
 
 
+@needs_image
 def test_instructor_sees_submissions_only_on_own_problems() -> None:
     author = make_user(Role.INSTRUCTOR)
     other = make_user(Role.INSTRUCTOR)
@@ -193,12 +252,12 @@ def test_instructor_sees_submissions_only_on_own_problems() -> None:
     assert client.get(SUBMISSIONS, params=params, headers=bearer(other.token)).json()["total"] == 0
     assert client.get(f"{SUBMISSIONS}/{submission_id}", headers=bearer(other.token)).status_code == 404
 
-    # The other instructor's own attempt is visible to them, and now to the author too.
     send(other, problem_id, "submit")
     assert client.get(SUBMISSIONS, params=params, headers=bearer(other.token)).json()["total"] == 1
     assert client.get(SUBMISSIONS, params=params, headers=bearer(author.token)).json()["total"] == 2
 
 
+@needs_image
 def test_admin_sees_everything() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     student = make_user()
@@ -210,6 +269,7 @@ def test_admin_sees_everything() -> None:
     assert listed.json()["total"] == 1
 
 
+@needs_image
 def test_list_filters_and_paging_validation() -> None:
     instructor = make_user(Role.INSTRUCTOR)
     student = make_user()
