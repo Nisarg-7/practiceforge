@@ -49,9 +49,11 @@ export default function ResultsPanel({ result }) {
         </span>
       </div>
 
-      <p className="text-xs text-orange-700">
-        Stub grader: your code is not executed yet. The real sandbox arrives in Phase 3.
-      </p>
+      {result.status === "FAILED_INTERNAL" && (
+        <p role="alert" className="rounded bg-yellow-50 p-3 text-sm text-yellow-800">
+          The judge had an internal problem. This is not a verdict on your code. Please try again.
+        </p>
+      )}
 
       <ul className="space-y-2">
         {result.results.map((r) => {
@@ -66,7 +68,7 @@ export default function ResultsPanel({ result }) {
                 <Badge verdict={r.verdict} />
                 {r.time_ms !== null && (
                   <span className="text-xs text-gray-500">
-                    {r.time_ms} ms · {r.memory_kb} KB
+                    {r.time_ms} ms{r.memory_kb !== null ? ` · ${r.memory_kb} KB` : ""}
                   </span>
                 )}
               </div>
@@ -89,6 +91,7 @@ export default function ResultsPanel({ result }) {
           );
         })}
       </ul>
+      <p className="text-xs text-gray-500">Times include container start-up.</p>
     </section>
   );
 }
