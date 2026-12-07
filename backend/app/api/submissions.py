@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -22,9 +23,10 @@ from app.schemas.submission import (
     SubmissionSummary,
 )
 from app.services.audit import log_event
-from app.services.grading import final_verdict, stub_grade_case
+from app.services.grading import GradingInfrastructureError, final_verdict, grade_case
 
 router = APIRouter(tags=["submissions"])
+logger = logging.getLogger(__name__)
 
 
 def _summary(submission: Submission, title: str) -> SubmissionSummary:
@@ -101,21 +103,35 @@ def _create_submission(
     db.add(submission)
     db.flush()
 
-    outcomes = [stub_grade_case(code, case) for case in cases]
-    for outcome in outcomes:
-        db.add(
-            CaseResult(
-                submission_id=submission.id,
-                test_case_id=outcome.test_case_id,
-                verdict=outcome.verdict,
-                actual_output=outcome.actual_output,
-                error_output=outcome.error_output,
-                time_ms=outcome.time_ms,
-                memory_kb=outcome.memory_kb,
+    outcomes = []
+    try:
+        for case in cases:
+            outcome = grade_case(
+                code,
+                case,
+                time_limit_ms=problem.time_limit_ms,
+                memory_limit_mb=problem.memory_limit_mb,
             )
-        )
-    submission.final_verdict = final_verdict(outcomes)
-    submission.status = SubmissionStatus.DONE
+            outcomes.append(outcome)
+            db.add(
+                CaseResult(
+                    submission_id=submission.id,
+                    test_case_id=outcome.test_case_id,
+                    verdict=outcome.verdict,
+                    actual_output=outcome.actual_output,
+                    error_output=outcome.error_output,
+                    time_ms=outcome.time_ms,
+                    memory_kb=outcome.memory_kb,
+                )
+            )
+        submission.final_verdict = final_verdict(outcomes)
+        submission.status = SubmissionStatus.DONE
+    except GradingInfrastructureError as exc:
+        # Not the student's fault: no verdict is given. Details stay in the server log only.
+        logger.error("Grading infrastructure failure for submission %s: %s", submission.id, exc)
+        submission.final_verdict = None
+        submission.status = SubmissionStatus.FAILED_INTERNAL
+
     submission.finished_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(submission)
