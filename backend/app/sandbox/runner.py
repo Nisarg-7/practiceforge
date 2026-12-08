@@ -1,7 +1,7 @@
 """Run untrusted Python code in a locked-down, throw-away Docker container.
 
 This module only RUNS code and reports what happened. Turning that into a verdict
-(Accepted / Wrong Answer ...) is the grader's job (Day 14). AI is never involved.
+(Accepted / Wrong Answer ...) is the grader's job. AI is never involved.
 """
 
 import subprocess
@@ -86,6 +86,24 @@ def _read_capped(stream, limit: int, sink: bytearray, overflow: threading.Event)
         return
 
 
+def _feed_stdin(stream, payload: bytes) -> None:
+    """Send code and input to the container from a separate thread.
+
+    Writing in the main thread could block forever when the program never reads its
+    input (the pipe fills up), and the time limit would never be checked. In a thread,
+    the main loop keeps watching the clock, and killing the container breaks the pipe.
+    """
+    try:
+        stream.write(payload)
+    except (OSError, ValueError):
+        pass  # the container exited or was killed; its exit status tells the story
+    finally:
+        try:
+            stream.close()
+        except (OSError, ValueError):
+            pass
+
+
 def _remove_container(name: str) -> None:
     try:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=15, check=False)
@@ -138,20 +156,15 @@ def run_python(
     except OSError as exc:
         return SandboxResult(SandboxStatus.INTERNAL_ERROR, "", f"Cannot start docker: {exc}", None, 0)
 
-    readers = [
+    helpers = [
         threading.Thread(target=_read_capped, args=(proc.stdout, MAX_STDOUT_BYTES, out, overflow), daemon=True),
         threading.Thread(target=_read_capped, args=(proc.stderr, MAX_STDERR_BYTES, err, overflow), daemon=True),
+        threading.Thread(target=_feed_stdin, args=(proc.stdin, payload), daemon=True),
     ]
-    for reader in readers:
-        reader.start()
+    for helper in helpers:
+        helper.start()
 
     try:
-        try:
-            proc.stdin.write(payload) #type: ignore 
-            proc.stdin.close() #type: ignore 
-        except OSError:
-            pass  # the container already exited; its exit code tells the story
-
         deadline = started + (time_limit_ms + STARTUP_GRACE_MS) / 1000
         killed: str | None = None
         while proc.poll() is None:
@@ -172,8 +185,8 @@ def run_python(
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
-        for reader in readers:
-            reader.join(timeout=5)
+        for helper in helpers:
+            helper.join(timeout=5)
 
         elapsed = int((time.monotonic() - started) * 1000)
         stdout, stderr = _text(out), _text(err)
