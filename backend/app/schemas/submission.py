@@ -4,7 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.submission import SubmissionKind, SubmissionStatus, Verdict
-
+from app.schemas.validators import ensure_storable_text
 
 class SubmissionCreate(BaseModel):
     # Security: unknown fields are rejected, and code size is bounded (same 50,000 limit as the DB CHECK).
@@ -17,7 +17,7 @@ class SubmissionCreate(BaseModel):
     def not_blank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("Code must not be blank")
-        return value
+        return ensure_storable_text(value)
 
 
 class CaseResultOut(BaseModel):

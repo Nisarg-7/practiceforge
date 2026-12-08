@@ -1,5 +1,7 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.admin import router as admin_router
@@ -10,11 +12,24 @@ from app.api.submissions import router as submissions_router
 from app.api.topics import router as topics_router
 from app.api.users import router as users_router
 from app.core.config import settings
-from app.core.errors import http_error_handler
+from app.core.errors import http_error_handler, validation_error_handler
 
-app = FastAPI(title="PracticeForge API", version="0.2.0")
+app = FastAPI(title="PracticeForge API", version="0.3.0-dev")
 
 app.add_exception_handler(StarletteHTTPException, http_error_handler) #type: ignore 
+app.add_exception_handler(RequestValidationError, validation_error_handler) #type: ignore 
+
+
+@app.middleware("http")
+async def reject_nul_in_query(request: Request, call_next):
+    # Security: a NUL character (%00) in a filter would crash the database driver (500 error).
+    if "%00" in request.url.query:
+        return JSONResponse(
+            status_code=400,
+            content={"error": {"code": "BAD_REQUEST", "message": "Invalid characters in query string"}},
+        )
+    return await call_next(request)
+
 
 # Security: only the listed frontend origins may call the API from a browser.
 app.add_middleware(
