@@ -27,3 +27,27 @@ Python source (up to 50,000 characters) and nothing else. The test input comes f
 - Time includes container start-up (0.3 to 1 s on Docker Desktop). The 1 s grace compensates, so effective limits are slightly generous.
 - A program can fake exit code 97 (shows as Compile Error) by calling `sys.exit(97)`. That only affects its own verdict.
 - The image is pinned by tag, not by digest.
+
+
+## Security test results (Day 15)
+
+`backend/tests/test_sandbox_security.py` attacks the sandbox. All attacks fail.
+
+| Attack | Result |
+|---|---|
+| Fork bomb (`os.fork`, `subprocess`) | Killed by the PID limit, memory limit or time limit; the sandbox still works afterwards |
+| Infinite recursion, huge integer maths | Runtime error, memory limit or time limit |
+| Stdout and stderr floods | Capped at 64 KB and 16 KB, container killed |
+| Writes to `/`, `/etc`, `/usr`, `/opt/harness.py` | Blocked (read-only root) |
+| Filling `/tmp`, running a script from `/tmp` | Blocked (16 MB size limit, `noexec`) |
+| `setuid(0)`, `setgid(0)`, `chroot` | Blocked (no capabilities) |
+| `/proc/self/status` | `CapEff=0`, `NoNewPrivs=1`, `Seccomp=2` |
+| Looking for Docker socket, host home, `/mnt/c` | Not visible |
+| Reading environment variables | No secrets present |
+| Listing processes and network interfaces | Only its own processes and `lo` |
+
+## Bugs found and fixed by these tests
+1. A 5 MB input plus a program that never reads it could block the judge forever, because stdin was written before the clock was checked. Fix: stdin is written in a separate thread under the same deadline.
+2. NUL characters (`\x00`) in code, tests or filters crashed the API with a 500 error (PostgreSQL cannot store them). Lone surrogates crashed UTF-8 encoding. Fix: rejected at validation, and `%00` is rejected in query strings.
+3. FastAPI's default 422 response echoed the rejected input, including passwords. Fix: a custom handler lists the field names and messages only.
+4. Orphaned containers after a crash had no cleanup path. Fix: `python -m app.sandbox.cleanup`.
