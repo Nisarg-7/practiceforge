@@ -51,3 +51,17 @@ Python source (up to 50,000 characters) and nothing else. The test input comes f
 2. NUL characters (`\x00`) in code, tests or filters crashed the API with a 500 error (PostgreSQL cannot store them). Lone surrogates crashed UTF-8 encoding. Fix: rejected at validation, and `%00` is rejected in query strings.
 3. FastAPI's default 422 response echoed the rejected input, including passwords. Fix: a custom handler lists the field names and messages only.
 4. Orphaned containers after a crash had no cleanup path. Fix: `python -m app.sandbox.cleanup`.
+
+
+
+## Day 16 changes
+
+| Change | Why |
+|---|---|
+| Harness reports run time and peak memory in one stderr line, stripped by the runner | Exact time limit and real memory numbers for analytics |
+| Correct answer slower than the limit is now Time Limit | The old "limit + 1 s grace" let slow programs pass; the grace is only the kill safety net now |
+| Semaphore limits concurrent containers (`SANDBOX_MAX_CONCURRENT`, default 2) | Protects an 8 GB machine; a flood of submissions queues instead of exhausting memory |
+| Base image pinned by digest (`FROM python:3.12-slim@sha256:...`) | Reproducible builds; update the digest on purpose (about monthly) to pick up security fixes |
+| Image tag bumped to `practiceforge-sandbox:2` | A changed harness must never run under the old tag |
+
+Limitations of the self-reported stats: a program can call `os._exit()` (no stats, wall time is used) or print a fake marker only if it also stops the harness from writing the real one. Neither affects enforcement, because the memory limit comes from Docker and the kill comes from the wall clock.

@@ -8,7 +8,7 @@ from test_sandbox import _image_ready
 
 pytestmark = pytest.mark.skipif(
     not _image_ready(),
-    reason="Build the image first: docker build -t practiceforge-sandbox:1 sandbox/",
+    reason="Build the image first: docker build -t practiceforge-sandbox:2 sandbox/",
 )
 
 

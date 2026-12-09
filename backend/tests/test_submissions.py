@@ -18,7 +18,7 @@ WRONG = 'print("hello")'  # passes the visible test, fails the hidden one
 
 needs_image = pytest.mark.skipif(
     not _image_ready(),
-    reason="Build the image first: docker build -t practiceforge-sandbox:1 sandbox/",
+    reason="Build the image first: docker build -t practiceforge-sandbox:2 sandbox/",
 )
 
 
