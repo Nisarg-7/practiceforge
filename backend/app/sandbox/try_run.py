@@ -24,11 +24,13 @@ def main() -> None:
         time_limit_ms=args.time_limit_ms,
         memory_limit_mb=args.memory_mb,
     )
-    print(f"status:    {result.status.value}")
-    print(f"exit code: {result.exit_code}")
-    print(f"time:      {result.time_ms} ms (includes container start-up)")
-    print(f"stdout:    {result.stdout!r}")
-    print(f"stderr:    {result.stderr!r}")
+    print(f"status:     {result.status.value}")
+    print(f"exit code:  {result.exit_code}")
+    print(f"wall time:  {result.time_ms} ms (includes container start-up)")
+    print(f"run time:   {result.run_ms} ms (user code only)")
+    print(f"peak memory:{result.memory_kb} KB")
+    print(f"stdout:     {result.stdout!r}")
+    print(f"stderr:     {result.stderr!r}")
 
 
 if __name__ == "__main__":

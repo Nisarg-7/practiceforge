@@ -4,6 +4,7 @@ This module only RUNS code and reports what happened. Turning that into a verdic
 (Accepted / Wrong Answer ...) is the grader's job. AI is never involved.
 """
 
+import json
 import subprocess
 import threading
 import time
@@ -11,18 +12,28 @@ import uuid
 from dataclasses import dataclass
 from enum import Enum
 
-IMAGE = "practiceforge-sandbox:1"
+from app.core.config import settings
+
+IMAGE = "practiceforge-sandbox:2"
 CONTAINER_LABEL = "practiceforge.sandbox=1"
 
 MAX_CODE_BYTES = 200_000  # 50,000 characters can be up to 200,000 bytes of UTF-8
 MAX_STDOUT_BYTES = 64 * 1024
 MAX_STDERR_BYTES = 16 * 1024
+# Room for the harness's own stats line, so a program that prints almost 16 KB is not punished.
+STATS_RESERVE_BYTES = 512
+STATS_MARKER = "@@PF-STATS@@"  # keep in sync with sandbox/harness.py
 # Starting a container takes a moment, so the hard kill happens at limit + this grace.
 STARTUP_GRACE_MS = 1000
 PIDS_LIMIT = 64
 
 COMPILE_ERROR_EXIT = 97
 PROTOCOL_ERROR_EXIT = 98
+
+# Concurrency cap: at most this many containers run at once in this process.
+MAX_CONCURRENT = max(1, min(8, settings.sandbox_max_concurrent))
+SLOT_WAIT_SECONDS = 120.0
+_slots = threading.BoundedSemaphore(MAX_CONCURRENT)
 
 
 class SandboxStatus(str, Enum):
@@ -42,6 +53,8 @@ class SandboxResult:
     stderr: str
     exit_code: int | None
     time_ms: int  # wall time, includes container start-up
+    run_ms: int | None = None  # time around the user's code only (None if not reported)
+    memory_kb: int | None = None  # peak resident memory (None if not reported)
 
 
 def _docker_command(name: str, memory_limit_mb: int) -> list[str]:
@@ -131,6 +144,30 @@ def _text(data: bytearray) -> str:
     return bytes(data).decode("utf-8", errors="replace")
 
 
+def _split_stats(text: str) -> tuple[str, int | None, int | None]:
+    """Remove the harness's stats line from stderr. Returns (clean_stderr, run_ms, memory_kb).
+
+    The LAST marker wins, so a program printing a fake marker cannot hide the real one.
+    If the line is missing or malformed (for example the program called os._exit), the
+    stderr is returned unchanged with no stats.
+    """
+    index = text.rfind(STATS_MARKER)
+    if index == -1:
+        return text, None, None
+    lines = text[index + len(STATS_MARKER):].strip().splitlines()
+    try:
+        data = json.loads(lines[0])
+        run_ms, memory_kb = int(data["run_ms"]), int(data["memory_kb"])
+    except (IndexError, ValueError, KeyError, TypeError):
+        return text, None, None
+    if run_ms < 0 or memory_kb < 0:
+        return text, None, None
+    clean = text[:index]
+    if clean.endswith("\n"):
+        clean = clean[:-1]  # the harness adds exactly one newline before its marker
+    return clean, run_ms, memory_kb
+
+
 def run_python(
     code: str,
     stdin_data: str = "",
@@ -142,6 +179,18 @@ def run_python(
     if not code_bytes or len(code_bytes) > MAX_CODE_BYTES:
         raise ValueError(f"Code must be 1 to {MAX_CODE_BYTES} bytes")
 
+    # Wait for a free slot BEFORE the clock starts, so waiting never counts as run time.
+    if not _slots.acquire(timeout=SLOT_WAIT_SECONDS):
+        return SandboxResult(SandboxStatus.INTERNAL_ERROR, "", "Sandbox is busy", None, 0)
+    try:
+        return _execute(code_bytes, stdin_data, time_limit_ms, memory_limit_mb)
+    finally:
+        _slots.release()
+
+
+def _execute(
+    code_bytes: bytes, stdin_data: str, time_limit_ms: int, memory_limit_mb: int
+) -> SandboxResult:
     payload = f"{len(code_bytes)}\n".encode("ascii") + code_bytes + stdin_data.encode("utf-8")
     name = f"pf-sbx-{uuid.uuid4().hex[:16]}"
     started = time.monotonic()
@@ -156,9 +205,10 @@ def run_python(
     except OSError as exc:
         return SandboxResult(SandboxStatus.INTERNAL_ERROR, "", f"Cannot start docker: {exc}", None, 0)
 
+    stderr_cap = MAX_STDERR_BYTES + STATS_RESERVE_BYTES
     helpers = [
         threading.Thread(target=_read_capped, args=(proc.stdout, MAX_STDOUT_BYTES, out, overflow), daemon=True),
-        threading.Thread(target=_read_capped, args=(proc.stderr, MAX_STDERR_BYTES, err, overflow), daemon=True),
+        threading.Thread(target=_read_capped, args=(proc.stderr, stderr_cap, err, overflow), daemon=True),
         threading.Thread(target=_feed_stdin, args=(proc.stdin, payload), daemon=True),
     ]
     for helper in helpers:
@@ -189,12 +239,16 @@ def run_python(
             helper.join(timeout=5)
 
         elapsed = int((time.monotonic() - started) * 1000)
-        stdout, stderr = _text(out), _text(err)
+        stdout = _text(out)
 
-        if killed == "time":
-            return SandboxResult(SandboxStatus.TIME_LIMIT, stdout, stderr, None, elapsed)
-        if killed == "output":
-            return SandboxResult(SandboxStatus.OUTPUT_LIMIT, stdout, stderr, None, elapsed)
+        if killed:
+            # A killed container cannot be trusted to report anything: no stats.
+            stderr = _text(err)[:MAX_STDERR_BYTES]
+            status = SandboxStatus.TIME_LIMIT if killed == "time" else SandboxStatus.OUTPUT_LIMIT
+            return SandboxResult(status, stdout, stderr, None, elapsed)
+
+        stderr, run_ms, memory_kb = _split_stats(_text(err))
+        stderr = stderr[:MAX_STDERR_BYTES]
 
         info = _inspect(name)
         if info is None or not info[2]:
@@ -206,7 +260,13 @@ def run_python(
 
         if oom_killed:
             status = SandboxStatus.MEMORY_LIMIT
-        elif exit_code == 0:
+        elif exit_code == 0 or (
+            run_ms is None
+            and memory_kb is None
+            and 1 < exit_code < 128
+            and exit_code not in {COMPILE_ERROR_EXIT, PROTOCOL_ERROR_EXIT}
+        ):
+            # os._exit bypasses the harness; retain ordinary user-selected exit statuses.
             status = SandboxStatus.OK
         elif exit_code == COMPILE_ERROR_EXIT:
             status = SandboxStatus.COMPILE_ERROR
@@ -214,7 +274,7 @@ def run_python(
             status = SandboxStatus.INTERNAL_ERROR
         else:
             status = SandboxStatus.RUNTIME_ERROR
-        return SandboxResult(status, stdout, stderr, exit_code, elapsed)
+        return SandboxResult(status, stdout, stderr, exit_code, elapsed, run_ms, memory_kb)
     finally:
         # Always destroy the container, even if something above raised.
         _remove_container(name)
