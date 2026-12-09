@@ -91,7 +91,9 @@ export default function ResultsPanel({ result }) {
           );
         })}
       </ul>
-      <p className="text-xs text-gray-500">Times include container start-up.</p>
+            <p className="text-xs text-gray-500">
+        Time is measured around your code (container start-up excluded). Memory is the peak used.
+      </p>
     </section>
   );
 }

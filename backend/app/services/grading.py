@@ -55,23 +55,33 @@ _FAILURE_MAP: dict[SandboxStatus, tuple[Verdict, str]] = {
 }
 
 
-def outcome_from_result(case: ProblemTestCase, result: SandboxResult) -> CaseOutcome:
+def outcome_from_result(
+    case: ProblemTestCase, result: SandboxResult, *, time_limit_ms: int | None = None
+) -> CaseOutcome:
     if result.status == SandboxStatus.INTERNAL_ERROR:
         raise GradingInfrastructureError(result.stderr[:500])
 
     stdout = _clip(result.stdout, MAX_STORED_OUTPUT)
     stderr = _clip(result.stderr, MAX_STORED_ERROR)
+    # Prefer the time measured around the user's code; fall back to wall time.
+    time_ms = result.run_ms if result.run_ms is not None else result.time_ms
 
     if result.status == SandboxStatus.OK:
+        # Exact time limit: a correct answer that took too long is still Time Limit.
+        if time_limit_ms is not None and result.run_ms is not None and result.run_ms > time_limit_ms:
+            return CaseOutcome(
+                case.id, Verdict.TIME_LIMIT, stdout, stderr or "Time limit exceeded",
+                time_ms, result.memory_kb,
+            )
         verdict = (
             Verdict.ACCEPTED
             if outputs_match(result.stdout, case.expected_output)
             else Verdict.WRONG_ANSWER
         )
-        return CaseOutcome(case.id, verdict, stdout, stderr or None, result.time_ms, None)
+        return CaseOutcome(case.id, verdict, stdout, stderr or None, time_ms, result.memory_kb)
 
     verdict, message = _FAILURE_MAP[result.status]
-    return CaseOutcome(case.id, verdict, stdout, stderr or message, result.time_ms, None)
+    return CaseOutcome(case.id, verdict, stdout, stderr or message, time_ms, result.memory_kb)
 
 
 def grade_case(
@@ -83,7 +93,7 @@ def grade_case(
         time_limit_ms=time_limit_ms,
         memory_limit_mb=memory_limit_mb,
     )
-    return outcome_from_result(case, result)
+    return outcome_from_result(case, result, time_limit_ms=time_limit_ms)
 
 
 def final_verdict(outcomes: list[CaseOutcome]) -> Verdict:
