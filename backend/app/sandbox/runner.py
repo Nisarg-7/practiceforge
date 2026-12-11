@@ -118,10 +118,37 @@ def _feed_stdin(stream, payload: bytes) -> None:
 
 
 def _remove_container(name: str) -> None:
-    try:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=15, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    for _ in range(20):
+        try:
+            done = subprocess.run(
+                ["docker", "rm", "-f", name],
+                capture_output=True,
+                timeout=2,
+                check=False,
+            )
+            if done.returncode == 0:
+                for _ in range(20):
+                    inspect = subprocess.run(
+                        ["docker", "inspect", name],
+                        capture_output=True,
+                        timeout=3,
+                        check=False,
+                    )
+                    if inspect.returncode != 0:
+                        return
+                    time.sleep(0.05)
+                return
+            inspect = subprocess.run(
+                ["docker", "inspect", name],
+                capture_output=True,
+                timeout=3,
+                check=False,
+            )
+            if inspect.returncode != 0:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.05)
 
 
 def _inspect(name: str) -> tuple[bool, int, bool] | None:
@@ -229,7 +256,7 @@ def _execute(
             killed = "output"
 
         if killed:
-            _remove_container(name)  # kills it for good (SIGKILL)
+            _remove_container(name)
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:

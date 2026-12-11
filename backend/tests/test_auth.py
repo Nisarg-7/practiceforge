@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.db.session import SessionLocal
@@ -64,17 +64,6 @@ def make_token(secret: str, expires_in: timedelta) -> str:
         "exp": now + expires_in,
     }
     return jwt.encode(payload, secret, algorithm=settings.jwt_algorithm)
-
-
-@pytest.fixture(autouse=True)
-def cleanup_test_users():
-    """Delete the users (and their audit rows) that these tests create."""
-    yield
-    with SessionLocal() as session:
-        test_user_ids = select(User.id).where(User.email.like(f"%{TEST_DOMAIN}"))
-        session.execute(delete(AuditLog).where(AuditLog.user_id.in_(test_user_ids)))
-        session.execute(delete(User).where(User.email.like(f"%{TEST_DOMAIN}")))
-        session.commit()
 
 
 # ---------- registration ----------
