@@ -1,6 +1,6 @@
-import logging
 import uuid
-from datetime import datetime, timezone
+
+from app.services.submission_runner import process_submission
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import ColumnElement, func, or_, select
@@ -23,10 +23,8 @@ from app.schemas.submission import (
     SubmissionSummary,
 )
 from app.services.audit import log_event
-from app.services.grading import GradingInfrastructureError, final_verdict, grade_case
 
 router = APIRouter(tags=["submissions"])
-logger = logging.getLogger(__name__)
 
 
 def _summary(submission: Submission, title: str) -> SubmissionSummary:
@@ -85,56 +83,25 @@ def _create_submission(
     # Same visibility rule as the problem pages: a problem you cannot see is a 404.
     problem = _load_visible(db, problem_id, user)
 
-    query = select(ProblemTestCase).where(ProblemTestCase.problem_id == problem.id)
+    count_query = (
+        select(func.count()).select_from(ProblemTestCase).where(ProblemTestCase.problem_id == problem.id)
+    )
     if kind == SubmissionKind.RUN:
-        query = query.where(ProblemTestCase.is_hidden.is_(False))
-    cases = db.scalars(query.order_by(ProblemTestCase.position)).all()
-    if not cases:
+        count_query = count_query.where(ProblemTestCase.is_hidden.is_(False))
+    if not (db.scalar(count_query) or 0):
         raise HTTPException(status_code=400, detail="This problem has no tests to run against")
 
+    # 1. Store the submission as QUEUED. 2. Process it. In Phase 4 step 2 moves to a worker.
     submission = Submission(
         user_id=user.id,
         problem_id=problem.id,
         code=code,
         kind=kind,
-        status=SubmissionStatus.RUNNING,
-        attempts=1,
+        status=SubmissionStatus.QUEUED,
+        attempts=0,
     )
     db.add(submission)
-    db.flush()
-
-    outcomes = []
-    try:
-        for case in cases:
-            outcome = grade_case(
-                code,
-                case,
-                time_limit_ms=problem.time_limit_ms,
-                memory_limit_mb=problem.memory_limit_mb,
-            )
-            outcomes.append(outcome)
-            db.add(
-                CaseResult(
-                    submission_id=submission.id,
-                    test_case_id=outcome.test_case_id,
-                    verdict=outcome.verdict,
-                    actual_output=outcome.actual_output,
-                    error_output=outcome.error_output,
-                    time_ms=outcome.time_ms,
-                    memory_kb=outcome.memory_kb,
-                )
-            )
-        submission.final_verdict = final_verdict(outcomes)
-        submission.status = SubmissionStatus.DONE
-    except GradingInfrastructureError as exc:
-        # Not the student's fault: no verdict is given. Details stay in the server log only.
-        logger.error("Grading infrastructure failure for submission %s: %s", submission.id, exc)
-        submission.final_verdict = None
-        submission.status = SubmissionStatus.FAILED_INTERNAL
-
-    submission.finished_at = datetime.now(timezone.utc)
     db.commit()
-    db.refresh(submission)
 
     log_event(
         db,
@@ -145,6 +112,8 @@ def _create_submission(
         target_type="submission",
         target_id=str(submission.id),
     )
+    process_submission(db, submission.id)
+    db.refresh(submission)
     return _detail(db, submission, problem, user)
 
 

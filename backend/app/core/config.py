@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     cors_origins: str = "http://localhost:5173"
     sandbox_max_concurrent: int = 2
+    submission_total_timeout_seconds: int = 60
 
     @field_validator("jwt_secret_key")
     @classmethod
