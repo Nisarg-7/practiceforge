@@ -18,6 +18,7 @@ Roles: S = Student, I = Instructor, A = Admin. "Own" means object-level check.
 | GET | /admin/users | A | List users |
 | PATCH | /admin/users/{id}/role | A | Change role (audited) |
 | GET | /admin/audit-logs | A | Filters: user, action, date |
+| GET | /admin/sandbox/health | A | Docker, image and container status; `?smoke=true` runs a real container |
 
 ## Problems
 | Method | Path | Who | Notes |

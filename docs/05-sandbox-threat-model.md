@@ -24,9 +24,9 @@ Python source (up to 50,000 characters) and nothing else. The test input comes f
 ## Known limitations (be honest about these in interviews)
 - Containers share the host kernel. A kernel exploit could escape them. gVisor or nsjail would add a layer; optional hardening if time allows.
 - Whoever can run `docker` controls the machine. The worker therefore runs on the host, and the API never talks to Docker.
-- Time includes container start-up (0.3 to 1 s on Docker Desktop). The 1 s grace compensates, so effective limits are slightly generous.
+- Run time is measured inside the container (start-up excluded). The wall-clock kill at limit + 1 s is only a safety net for infinite loops.
 - A program can fake exit code 97 (shows as Compile Error) by calling `sys.exit(97)`. That only affects its own verdict.
-- The image is pinned by tag, not by digest.
+- The base image is pinned by digest, so security updates need a manual bump (about monthly).
 
 
 ## Security test results (Day 15)
@@ -65,3 +65,10 @@ Python source (up to 50,000 characters) and nothing else. The test input comes f
 | Image tag bumped to `practiceforge-sandbox:2` | A changed harness must never run under the old tag |
 
 Limitations of the self-reported stats: a program can call `os._exit()` (no stats, wall time is used) or print a fake marker only if it also stops the harness from writing the real one. Neither affects enforcement, because the memory limit comes from Docker and the kill comes from the wall clock.
+
+
+## Regression guards (Day 19)
+- `test_sandbox_config.py` fails if a hardening flag is removed or a dangerous one (privileged, volumes, host network, Docker socket) is added. It also checks with `docker inspect` that Docker really applied the settings.
+- `GET /admin/sandbox/health` (Admin only) reports Docker, image and container state. `?smoke=true` runs a real container. It never returns Docker's raw error text.
+- Mutation check done by hand: removing `--network none` makes two tests fail.
+- Phase 4: the worker will own Docker, and this endpoint will report the worker's heartbeat instead.
