@@ -11,6 +11,7 @@ import ProblemsPage from "./pages/ProblemsPage";
 import RegisterPage from "./pages/RegisterPage";
 import SubmissionDetailPage from "./pages/SubmissionDetailPage";
 import SubmissionsPage from "./pages/SubmissionsPage";
+import AdminSandboxPage from "./pages/AdminSandboxPage";
 
 function NotFound() {
   return (
@@ -44,6 +45,12 @@ export default function App() {
         <Route element={<Layout />}>
           <Route path="/problems/new" element={<CreateProblemPage />} />
           <Route path="/author" element={<AuthorDashboardPage />} />
+        </Route>
+      </Route>
+
+            <Route element={<ProtectedRoute roles={["ADMIN"]} />}>
+        <Route element={<Layout />}>
+          <Route path="/admin/sandbox" element={<AdminSandboxPage />} />
         </Route>
       </Route>
 
