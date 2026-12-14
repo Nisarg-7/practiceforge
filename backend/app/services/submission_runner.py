@@ -1,0 +1,126 @@
+"""Grades one stored submission, test by test. The API calls it directly today;
+the Phase 4 worker will call the same function.
+
+Safe to call again after a crash: old partial results are deleted first, a finished
+submission is left alone, and after MAX_ATTEMPTS the submission is marked failed.
+Verdicts still come only from app.services.grading (deterministic code, never AI).
+"""
+
+import logging
+import time
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models.case_result import CaseResult
+from app.models.problem import Problem
+from app.models.submission import Submission, SubmissionKind, SubmissionStatus, Verdict
+from app.models.test_case import ProblemTestCase
+from app.services.grading import GradingInfrastructureError, final_verdict, grade_case
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
+
+
+class _BudgetExceeded(Exception):
+    pass
+
+
+def _finish(db: Session, submission: Submission, status: SubmissionStatus, verdict: Verdict | None) -> None:
+    submission.status = status
+    submission.final_verdict = verdict
+    submission.finished_at = datetime.now(timezone.utc)
+    db.commit()
+
+def _discard_partial_results(db: Session, submission_id: uuid.UUID) -> None:
+    """Delete saved test results when no verdict can be given, so a failed
+    submission never shows a half-finished result list."""
+    db.rollback()
+    db.execute(delete(CaseResult).where(CaseResult.submission_id == submission_id))
+    db.commit()
+
+
+def process_submission(
+    db: Session, submission_id: uuid.UUID, *, budget_seconds: float | None = None
+) -> Submission | None:
+    budget = settings.submission_total_timeout_seconds if budget_seconds is None else budget_seconds
+
+    submission = db.get(Submission, submission_id)
+    if submission is None:
+        return None
+    # Only unfinished work is processed: a duplicate job for a DONE submission does nothing.
+    if submission.status not in (SubmissionStatus.QUEUED, SubmissionStatus.RUNNING):
+        return submission
+
+    if submission.attempts >= MAX_ATTEMPTS:
+        logger.error("Submission %s gave up after %s attempts", submission.id, submission.attempts)
+        _finish(db, submission, SubmissionStatus.FAILED_INTERNAL, None)
+        return submission
+
+    problem = db.get(Problem, submission.problem_id)
+    query = select(ProblemTestCase).where(ProblemTestCase.problem_id == submission.problem_id)
+    if submission.kind == SubmissionKind.RUN:
+        query = query.where(ProblemTestCase.is_hidden.is_(False))
+    cases = db.scalars(query.order_by(ProblemTestCase.position)).all()
+    if problem is None or not cases:
+        # Never judge an empty test list: final_verdict([]) would wrongly say ACCEPTED.
+        logger.error("Submission %s has no problem or no tests", submission.id)
+        _finish(db, submission, SubmissionStatus.FAILED_INTERNAL, None)
+        return submission
+
+    # Start (or restart) the work: count the attempt and clear leftovers from a crashed run.
+    submission.attempts += 1
+    submission.status = SubmissionStatus.RUNNING
+    submission.final_verdict = None
+    submission.finished_at = None
+    db.execute(delete(CaseResult).where(CaseResult.submission_id == submission.id))
+    db.commit()
+
+    started = time.monotonic()
+    outcomes = []
+    try:
+        for case in cases:
+            if time.monotonic() - started > budget:
+                if any(o.verdict != Verdict.ACCEPTED for o in outcomes):
+                    # The final verdict is the FIRST failure, so it is already decided.
+                    logger.warning("Submission %s hit its time budget; skipping the remaining tests", submission.id)
+                    break
+                raise _BudgetExceeded
+            outcome = grade_case(
+                submission.code,
+                case,
+                time_limit_ms=problem.time_limit_ms,
+                memory_limit_mb=problem.memory_limit_mb,
+            )
+            outcomes.append(outcome)
+            db.add(
+                CaseResult(
+                    submission_id=submission.id,
+                    test_case_id=outcome.test_case_id,
+                    verdict=outcome.verdict,
+                    actual_output=outcome.actual_output,
+                    error_output=outcome.error_output,
+                    time_ms=outcome.time_ms,
+                    memory_kb=outcome.memory_kb,
+                )
+            )
+            db.commit()  # saved after every test: a crash keeps the progress (live updates later)
+        _finish(db, submission, SubmissionStatus.DONE, final_verdict(outcomes))
+    except GradingInfrastructureError as exc:
+        # Not the student's fault: no verdict. Details stay in the server log only.
+        logger.error("Grading infrastructure failure for submission %s: %s", submission.id, exc)
+        _discard_partial_results(db, submission.id)
+        _finish(db, submission, SubmissionStatus.FAILED_INTERNAL, None)
+    except _BudgetExceeded:
+        logger.error("Submission %s exceeded its %ss budget with no verdict possible", submission.id, budget)
+        _discard_partial_results(db, submission.id)
+        _finish(db, submission, SubmissionStatus.FAILED_INTERNAL, None)
+    except Exception:
+        logger.exception("Unexpected error while grading submission %s", submission.id)
+        _discard_partial_results(db, submission.id)
+        _finish(db, submission, SubmissionStatus.FAILED_INTERNAL, None)
+    return submission

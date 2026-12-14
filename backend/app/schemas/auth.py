@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.user import Role
+from app.schemas.validators import ensure_storable_text
 
 
 class RegisterRequest(BaseModel):
@@ -19,6 +20,11 @@ class RegisterRequest(BaseModel):
     def lowercase_email(cls, value: str) -> str:
         return value.strip().lower()
 
+    @field_validator("password")
+    @classmethod
+    def storable_password(cls, value: str) -> str:
+        return ensure_storable_text(value)
+
 
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -29,13 +35,23 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def lowercase_email(cls, value: str) -> str:
-        return value.strip().lower()
+        return ensure_storable_text(value).strip().lower()
+
+    @field_validator("password")
+    @classmethod
+    def storable_password(cls, value: str) -> str:
+        return ensure_storable_text(value)
 
 
 class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     refresh_token: str = Field(min_length=10, max_length=200)
+
+    @field_validator("refresh_token")
+    @classmethod
+    def storable_token(cls, value: str) -> str:
+        return ensure_storable_text(value)
 
 
 class TokenResponse(BaseModel):

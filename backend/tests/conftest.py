@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.db.session import SessionLocal
 from app.models.audit_log import AuditLog
 from app.models.problem import Problem
+from app.models.refresh_token import RefreshToken
 from app.models.topic import Topic
 from app.models.user import User
 
@@ -32,6 +33,7 @@ def cleanup_test_data() -> Generator[None, None, None]:
     with SessionLocal() as session:
         test_user_ids = select(User.id).where(User.email.like(TEST_EMAIL_PATTERN))
         session.execute(delete(AuditLog).where(AuditLog.user_id.in_(test_user_ids)))
+        session.execute(delete(RefreshToken).where(RefreshToken.user_id.in_(test_user_ids)))
         # Deleting problems also cascades to their test cases, topics links and submissions.
         session.execute(delete(Problem).where(Problem.author_id.in_(test_user_ids)))
         session.execute(delete(Topic).where(Topic.name.like(TEST_TOPIC_PATTERN)))

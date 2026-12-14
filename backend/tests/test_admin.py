@@ -1,25 +1,10 @@
-import pytest
-from sqlalchemy import delete, select
-
-from app.db.session import SessionLocal
-from app.models.audit_log import AuditLog, AuditOutcome
-from app.models.user import Role, User
-from helpers import TEST_DOMAIN, audit_rows, bearer, client, make_user
+from app.models.audit_log import AuditOutcome
+from app.models.user import Role
+from helpers import audit_rows, bearer, client, make_user
 
 ADMIN_USERS = "/api/v1/admin/users"
 AUDIT_LOGS = "/api/v1/admin/audit-logs"
 ME = "/api/v1/users/me"
-
-
-@pytest.fixture(autouse=True)
-def cleanup_test_users():
-    """Delete the users (and their audit rows) that these tests create."""
-    yield
-    with SessionLocal() as session:
-        test_user_ids = select(User.id).where(User.email.like(f"%{TEST_DOMAIN}"))
-        session.execute(delete(AuditLog).where(AuditLog.user_id.in_(test_user_ids)))
-        session.execute(delete(User).where(User.email.like(f"%{TEST_DOMAIN}")))
-        session.commit()
 
 
 # ---------- who may enter ----------

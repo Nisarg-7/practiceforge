@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.problem import Difficulty
+from app.schemas.validators import ensure_storable_text
 
 TOPIC_PATTERN = re.compile(r"^[a-z0-9][a-z0-9 \-]{0,48}$")
 
@@ -24,6 +25,11 @@ class TestCaseCreate(BaseModel):
     expected_output: str = Field(min_length=1, max_length=10000)
     is_hidden: bool = False
     position: int | None = Field(None, ge=1, le=1000)
+
+    @field_validator("input_data", "expected_output")
+    @classmethod
+    def storable(cls, value: str) -> str:
+        return ensure_storable_text(value)
 
 
 class TestCaseOut(BaseModel):
@@ -50,6 +56,11 @@ class ProblemCreate(BaseModel):
     memory_limit_mb: int = Field(128, ge=64, le=512)
     is_published: bool = False
     topics: list[str] = Field(default_factory=list, max_length=5)
+
+    @field_validator("title", "statement_md")
+    @classmethod
+    def storable_text(cls, value: str) -> str:
+        return ensure_storable_text(value)
 
     @field_validator("topics")
     @classmethod

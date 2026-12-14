@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     app_env: str = "development"
     cors_origins: str = "http://localhost:5173"
+    sandbox_max_concurrent: int = 2
+    submission_total_timeout_seconds: int = 60
 
     @field_validator("jwt_secret_key")
     @classmethod
@@ -36,4 +38,4 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
 
-settings = Settings()
+settings = Settings() #type: ignore 
