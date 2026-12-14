@@ -15,7 +15,7 @@ from app.api.users import router as users_router
 from app.core.config import settings
 from app.core.errors import http_error_handler, validation_error_handler
 
-app = FastAPI(title="PracticeForge API", version="0.3.0-dev")
+app = FastAPI(title="PracticeForge API", version="0.3.0")
 
 app.add_exception_handler(StarletteHTTPException, http_error_handler) #type: ignore 
 app.add_exception_handler(RequestValidationError, validation_error_handler) #type: ignore 
