@@ -14,7 +14,7 @@ Docker-based sandboxing, WebSockets.
 |---|---|---|
 | 1 (v0.1) | Schema, migrations, JWT auth with refresh rotation, RBAC, audit log | Done |
 | 2 (v0.2) | Problem bank, Monaco editor, submission API with a **stub** grader, dashboards, seed data | Done |
-| 3 (v0.3) | Docker sandbox, real grading, attack tests | Code complete, tagged on merge |
+| 3 (v0.3) | Docker sandbox, real grading, attack tests, sandbox health endpoint | Done |
 | 4 | Redis queue, worker service, live WebSocket results | Planned |
 | 5 | AI explanations with review and fallback | Planned |
 | 6 | Weakness analytics, notifications, rate limiting | Planned |
