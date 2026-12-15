@@ -10,6 +10,7 @@ from app.models.problem import Problem
 from app.models.refresh_token import RefreshToken
 from app.models.topic import Topic
 from app.models.user import User
+from app.core.config import settings
 
 TEST_EMAIL_PATTERN = "%@pytest.example.com"
 TEST_TOPIC_PATTERN = "pt-%"
@@ -39,3 +40,9 @@ def cleanup_test_data() -> Generator[None, None, None]:
         session.execute(delete(Topic).where(Topic.name.like(TEST_TOPIC_PATTERN)))
         session.execute(delete(User).where(User.email.like(TEST_EMAIL_PATTERN)))
         session.commit()
+
+@pytest.fixture(autouse=True)
+def inline_grading(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The older tests expect grading to finish inside the request.
+    Queue tests switch back with settings.grading_mode = "queue"."""
+    monkeypatch.setattr(settings, "grading_mode", "inline")
