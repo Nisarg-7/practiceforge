@@ -49,6 +49,14 @@ export default function ResultsPanel({ result }) {
         </span>
       </div>
 
+      {(result.status === "QUEUED" || result.status === "RUNNING") && (
+        <p className="rounded bg-blue-50 p-3 text-sm text-blue-800">
+          {result.status === "QUEUED"
+            ? "Queued: waiting for the grading worker (is it running?)…"
+            : "Grading… results appear test by test."}
+        </p>
+      )}
+
       {result.status === "FAILED_INTERNAL" && (
         <p role="alert" className="rounded bg-yellow-50 p-3 text-sm text-yellow-800">
           The judge had an internal problem. This is not a verdict on your code. Please try again.

@@ -6,6 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
+import logging
+from datetime import datetime, timezone
+
+from app.core.config import settings
+from app.services.queue import QueueUnavailable, enqueue_submission
+
 from app.api.deps import get_current_user
 from app.api.problems import _can_manage, _load_visible
 from app.db.session import get_db
@@ -25,6 +31,8 @@ from app.schemas.submission import (
 from app.services.audit import log_event
 
 router = APIRouter(tags=["submissions"])
+
+logger = logging.getLogger(__name__)
 
 
 def _summary(submission: Submission, title: str) -> SubmissionSummary:
@@ -91,7 +99,7 @@ def _create_submission(
     if not (db.scalar(count_query) or 0):
         raise HTTPException(status_code=400, detail="This problem has no tests to run against")
 
-    # 1. Store the submission as QUEUED. 2. Process it. In Phase 4 step 2 moves to a worker.
+    # 1. Store the submission as QUEUED (the database is the source of truth).
     submission = Submission(
         user_id=user.id,
         problem_id=problem.id,
@@ -112,7 +120,24 @@ def _create_submission(
         target_type="submission",
         target_id=str(submission.id),
     )
-    process_submission(db, submission.id)
+
+    # 2. Hand it over for grading.
+    if settings.grading_mode == "inline":
+        # Dev/test fallback: grade inside the request, like before.
+        process_submission(db, submission.id)
+    else:
+        try:
+            enqueue_submission(submission.id)
+        except QueueUnavailable as exc:
+            # Not the student's fault: no verdict, and the details stay in the server log.
+            logger.error("Could not queue submission %s: %s", submission.id, exc)
+            submission.status = SubmissionStatus.FAILED_INTERNAL
+            submission.finished_at = datetime.now(timezone.utc)
+            db.commit()
+            raise HTTPException(
+                status_code=503, detail="The grading queue is unavailable. Please try again."
+            )
+
     db.refresh(submission)
     return _detail(db, submission, problem, user)
 

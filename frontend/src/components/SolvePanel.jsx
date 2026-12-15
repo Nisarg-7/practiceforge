@@ -1,14 +1,18 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { getErrorMessage } from "../api/client";
-import { runCode, submitCode } from "../api/submissions";
+import { getSubmission, runCode, submitCode } from "../api/submissions";
 import CodeEditor from "./CodeEditor";
 import ResultsPanel from "./ResultsPanel";
 
 const MAX_CODE = 50000; // same limit as the API and the database
 const STARTER = "# Read input with input(), print the answer with print()\n";
+const POLL_MS = 1000;
+const POLL_MAX_MS = 150000;
+const FINISHED = new Set(["DONE", "FAILED_INTERNAL"]);
 
 const draftKey = (problemId) => `pf_draft_${problemId}`;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function loadDraft(problemId) {
   try {
@@ -31,6 +35,14 @@ export default function SolvePanel({ problemId }) {
   const [busy, setBusy] = useState(""); // "", "run" or "submit"
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false; // stop polling when the page is left
+    };
+  }, []);
 
   const tooLong = code.length > MAX_CODE;
   const blank = code.trim() === "";
@@ -44,13 +56,26 @@ export default function SolvePanel({ problemId }) {
     setError("");
     setBusy(kind);
     try {
-      const data = kind === "run" ? await runCode(problemId, code) : await submitCode(problemId, code);
-      setResult(data);
+      let data = kind === "run" ? await runCode(problemId, code) : await submitCode(problemId, code);
+      if (alive.current) setResult(data);
+
+      const startedAt = Date.now();
+      while (alive.current && !FINISHED.has(data.status)) {
+        if (Date.now() - startedAt > POLL_MAX_MS) {
+          setError("Still waiting for the judge. Check My submissions in a moment.");
+          break;
+        }
+        await sleep(POLL_MS);
+        data = await getSubmission(data.id);
+        if (alive.current) setResult(data);
+      }
     } catch (err) {
-      setResult(null);
-      setError(getErrorMessage(err));
+      if (alive.current) {
+        setResult(null);
+        setError(getErrorMessage(err));
+      }
     } finally {
-      setBusy("");
+      if (alive.current) setBusy("");
     }
   }
 
