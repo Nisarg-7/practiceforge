@@ -2,6 +2,7 @@ from pathlib import Path
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Literal
 
 # backend/app/core/config.py -> parents[3] is the repo root, where .env lives
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     sandbox_max_concurrent: int = 2
     submission_total_timeout_seconds: int = 60
+    grading_mode: Literal["inline", "queue"] = "queue"
 
     @field_validator("jwt_secret_key")
     @classmethod

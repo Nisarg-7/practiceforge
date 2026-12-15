@@ -7,13 +7,29 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     # Security: bind to 127.0.0.1 so only this laptop can reach the DB,
-    # not other devices on your Wi-Fi.
+    # not other devices on your Wi-Fi. Host port 5433 avoids the Windows port clash.
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: practiceforge-redis
+    # No persistence on purpose: the database is the source of truth.
+    # Bounded memory, and it refuses new data instead of evicting queued jobs.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    # Security: bound to 127.0.0.1 so other devices on your Wi-Fi cannot reach it.
+    # Host port 6380 avoids clashes with a Redis already installed on Windows.
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
