@@ -4,7 +4,7 @@ import socket
 import uuid
 from urllib.parse import urlparse
 
-import pf_worker
+import pf_worker #type: ignore 
 import pytest
 from arq import create_pool
 

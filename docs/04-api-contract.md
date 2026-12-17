@@ -72,3 +72,7 @@ Roles: S = Student, I = Instructor, A = Admin. "Own" means object-level check.
 - Paging: `?page=1&page_size=20`.
 - Verdict values: ACCEPTED, WRONG_ANSWER, TIME_LIMIT, MEMORY_LIMIT, RUNTIME_ERROR, COMPILE_ERROR.
 - WebSocket message: `{"test_case_position": 2, "verdict": "ACCEPTED", "time_ms": 18}`, then a final `{"done": true, "final_verdict": "..."}`.
+## Added in Phase 4
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /admin/worker/status | A | Worker heartbeat, queue depth, counts of queued, running, failed and stale submissions |
