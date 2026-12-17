@@ -1,8 +1,9 @@
-"""Grades one stored submission, test by test. The API calls it directly today;
-the Phase 4 worker will call the same function.
+"""Grades one stored submission, test by test. The API calls it directly in inline mode;
+the worker calls it for every queued job.
 
 Safe to call again after a crash: old partial results are deleted first, a finished
-submission is left alone, and after MAX_ATTEMPTS the submission is marked failed.
+submission is left alone, a submission another worker is actively grading is skipped,
+and after MAX_ATTEMPTS the submission is marked failed.
 Verdicts still come only from app.services.grading (deterministic code, never AI).
 """
 
@@ -30,11 +31,17 @@ class _BudgetExceeded(Exception):
     pass
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _finish(db: Session, submission: Submission, status: SubmissionStatus, verdict: Verdict | None) -> None:
     submission.status = status
     submission.final_verdict = verdict
-    submission.finished_at = datetime.now(timezone.utc)
+    submission.finished_at = _now()
+    submission.last_activity_at = None  # finished: nobody is working on it any more
     db.commit()
+
 
 def _discard_partial_results(db: Session, submission_id: uuid.UUID) -> None:
     """Delete saved test results when no verdict can be given, so a failed
@@ -42,6 +49,14 @@ def _discard_partial_results(db: Session, submission_id: uuid.UUID) -> None:
     db.rollback()
     db.execute(delete(CaseResult).where(CaseResult.submission_id == submission_id))
     db.commit()
+
+
+def _graded_elsewhere(submission: Submission) -> bool:
+    """True when another worker showed a sign of life recently (a duplicate job arrived)."""
+    if submission.status != SubmissionStatus.RUNNING or submission.last_activity_at is None:
+        return False
+    age = (_now() - submission.last_activity_at).total_seconds()
+    return age < settings.submission_stale_seconds
 
 
 def process_submission(
@@ -55,9 +70,13 @@ def process_submission(
     # Only unfinished work is processed: a duplicate job for a DONE submission does nothing.
     if submission.status not in (SubmissionStatus.QUEUED, SubmissionStatus.RUNNING):
         return submission
+    if _graded_elsewhere(submission):
+        logger.info("Submission %s is being graded by another worker; skipping", submission.id)
+        return submission
 
     if submission.attempts >= MAX_ATTEMPTS:
         logger.error("Submission %s gave up after %s attempts", submission.id, submission.attempts)
+        _discard_partial_results(db, submission.id)
         _finish(db, submission, SubmissionStatus.FAILED_INTERNAL, None)
         return submission
 
@@ -77,6 +96,7 @@ def process_submission(
     submission.status = SubmissionStatus.RUNNING
     submission.final_verdict = None
     submission.finished_at = None
+    submission.last_activity_at = _now()
     db.execute(delete(CaseResult).where(CaseResult.submission_id == submission.id))
     db.commit()
 
@@ -108,6 +128,7 @@ def process_submission(
                     memory_kb=outcome.memory_kb,
                 )
             )
+            submission.last_activity_at = _now()  # sign of life
             db.commit()  # saved after every test: a crash keeps the progress (live updates later)
         _finish(db, submission, SubmissionStatus.DONE, final_verdict(outcomes))
     except GradingInfrastructureError as exc:

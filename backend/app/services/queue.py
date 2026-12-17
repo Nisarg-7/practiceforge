@@ -18,6 +18,9 @@ from app.core.config import settings
 QUEUE_NAME = "practiceforge:grading"
 JOB_NAME = "grade_submission"
 
+# ARQ's own Redis keys for one job. A forced re-queue clears all of them.
+_JOB_KEY_PREFIXES = ("arq:job:", "arq:in-progress:", "arq:retry:", "arq:result:")
+
 
 class QueueUnavailable(Exception):
     """Redis could not be reached, so the job was not queued."""
@@ -46,13 +49,17 @@ async def close_pool(pool: Any) -> None:
     await closer()
 
 
-async def _enqueue(submission_id: uuid.UUID, queue_name: str) -> None:
-    pool = await create_pool(
+async def _open_pool(queue_name: str):
+    return await create_pool(
         redis_settings(fast=True),
         default_queue_name=queue_name,
         job_serializer=serialize,
         job_deserializer=deserialize,
     )
+
+
+async def _enqueue(submission_id: uuid.UUID, queue_name: str) -> None:
+    pool = await _open_pool(queue_name)
     try:
         # A fixed job id means a second enqueue of the same submission is silently ignored.
         await pool.enqueue_job(JOB_NAME, str(submission_id), _job_id=f"submission-{submission_id}")
@@ -60,10 +67,31 @@ async def _enqueue(submission_id: uuid.UUID, queue_name: str) -> None:
         await close_pool(pool)
 
 
+async def _requeue(submission_id: uuid.UUID, queue_name: str) -> None:
+    pool = await _open_pool(queue_name)
+    try:
+        job_id = f"submission-{submission_id}"
+        # The worker that held this job is dead, so remove its leftovers first.
+        # Otherwise the fixed job id would make the new enqueue a silent no-op.
+        await pool.delete(*[f"{prefix}{job_id}" for prefix in _JOB_KEY_PREFIXES])
+        await pool.zrem(queue_name, job_id)
+        await pool.enqueue_job(JOB_NAME, str(submission_id), _job_id=job_id)
+    finally:
+        await close_pool(pool)
+
+
 def enqueue_submission(submission_id: uuid.UUID, *, queue_name: str = QUEUE_NAME) -> None:
-    """Called from the API's normal (synchronous) endpoints, which run in a worker thread.
-    A short-lived connection per call is simple and cheap at this scale."""
+    """Normal enqueue. Called from the API's synchronous endpoints (they run in a thread).
+    If the job already exists, nothing happens."""
     try:
         asyncio.run(_enqueue(submission_id, queue_name))
+    except (RedisError, OSError, asyncio.TimeoutError) as exc:
+        raise QueueUnavailable(str(exc)) from exc
+
+
+def requeue_submission(submission_id: uuid.UUID, *, queue_name: str = QUEUE_NAME) -> None:
+    """Forced enqueue for crash recovery: clears any stuck leftovers of the old job first."""
+    try:
+        asyncio.run(_requeue(submission_id, queue_name))
     except (RedisError, OSError, asyncio.TimeoutError) as exc:
         raise QueueUnavailable(str(exc)) from exc

@@ -3,9 +3,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from app.api.admin_sandbox import router as admin_sandbox_router
 
 from app.api.admin import router as admin_router
+from app.api.admin_sandbox import router as admin_sandbox_router
+from app.api.admin_worker import router as admin_worker_router
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.problems import router as problems_router
@@ -15,7 +16,7 @@ from app.api.users import router as users_router
 from app.core.config import settings
 from app.core.errors import http_error_handler, validation_error_handler
 
-app = FastAPI(title="PracticeForge API", version="0.3.0")
+app = FastAPI(title="PracticeForge API", version="0.4.0-dev")
 
 app.add_exception_handler(StarletteHTTPException, http_error_handler) #type: ignore 
 app.add_exception_handler(RequestValidationError, validation_error_handler) #type: ignore 
@@ -35,7 +36,7 @@ async def reject_nul_in_query(request: Request, call_next):
 # Security: only the listed frontend origins may call the API from a browser.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
+    allow_origins=settings.cors_origin_list, #type: ignore
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -45,7 +46,8 @@ app.include_router(health_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
+app.include_router(admin_sandbox_router, prefix="/api/v1")
+app.include_router(admin_worker_router, prefix="/api/v1")
 app.include_router(topics_router, prefix="/api/v1")
 app.include_router(problems_router, prefix="/api/v1")
 app.include_router(submissions_router, prefix="/api/v1")
-app.include_router(admin_sandbox_router, prefix="/api/v1")
