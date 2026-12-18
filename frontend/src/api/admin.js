@@ -7,3 +7,8 @@ export async function getSandboxHealth(smoke = false) {
   });
   return data;
 }
+
+export async function getWorkerStatus() {
+  const { data } = await api.get("/admin/worker/status");
+  return data;
+}
