@@ -76,3 +76,8 @@ Roles: S = Student, I = Instructor, A = Admin. "Own" means object-level check.
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET | /admin/worker/status | A | Worker heartbeat, queue depth, counts of queued, running, failed and stale submissions |
+
+## Rate limiting
+- `429` with a `Retry-After` header (seconds) when a user exceeds the limit. Error code `RATE_LIMITED`.
+- `503` when the limiter or the ticket store cannot reach Redis.
+- `POST /submissions/{id}/ws-ticket` response: `{"ticket": "...", "expires_in": 30}`. Single-use. Owner only; other users get 404.

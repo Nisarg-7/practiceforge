@@ -29,3 +29,18 @@ Known limitations: Redis has no password (localhost only); the admin sandbox hea
 - Recovery and the heartbeat run as a background task inside the worker, so a busy worker keeps its heartbeat.
 - The stale threshold must stay above the slowest single test (about 12 s), so the minimum is 20 s.
 - Limitation: recovery runs inside the worker. If every worker is down, nothing recovers until one starts again (the first pass runs at startup).
+
+## Rate limiting (Day 23)
+
+| Rule | Why |
+|---|---|
+| Fixed window per user per minute in Redis (`practiceforge:rl:<scope>:<user>:<window>`) | Simple and explainable; a burst across a minute boundary can reach 2x the limit, an accepted trade-off |
+| Run and Submit share one budget (`RATE_LIMIT_SUBMISSIONS_PER_MINUTE`, default 10) | Each one starts containers |
+| Checked after validation and visibility, before anything is stored | Invalid or hidden requests cost the user nothing |
+| 429 with `Retry-After`; the first denial of each window is audited (`rate_limit.exceeded`) | The audit log cannot be flooded by a spammer |
+| Redis down gives 503 (fail closed) | Expensive work must not become unlimited when the limiter breaks |
+| AI calls get their own scope (`RATE_LIMIT_AI_PER_MINUTE`) in Phase 5 | Protects a free AI quota |
+
+## WebSocket tickets (Day 23)
+
+Browsers cannot send an Authorization header on a WebSocket. `POST /submissions/{id}/ws-ticket` (owner only, rate limited) returns a random ticket valid for 30 s. Redis stores only its SHA-256 hash, and `GETDEL` makes it single-use. The WebSocket endpoint (Day 24) consumes it.
