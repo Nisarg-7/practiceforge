@@ -1,19 +1,14 @@
+import logging
 import uuid
-
-from app.services.submission_runner import process_submission
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
-import logging
-from datetime import datetime, timezone
-
-from app.core.config import settings
-from app.services.queue import QueueUnavailable, enqueue_submission
-
 from app.api.deps import get_current_user
 from app.api.problems import _can_manage, _load_visible
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.audit_log import AuditOutcome
 from app.models.case_result import CaseResult
@@ -21,6 +16,7 @@ from app.models.problem import Problem
 from app.models.submission import Submission, SubmissionKind, SubmissionStatus
 from app.models.test_case import ProblemTestCase
 from app.models.user import Role, User
+from app.schemas.realtime import WsTicketOut
 from app.schemas.submission import (
     CaseResultOut,
     SubmissionCreate,
@@ -28,10 +24,13 @@ from app.schemas.submission import (
     SubmissionPage,
     SubmissionSummary,
 )
+from app.services import rate_limit
 from app.services.audit import log_event
+from app.services.queue import QueueUnavailable, enqueue_submission
+from app.services.submission_runner import process_submission
+from app.services.ws_tickets import TICKET_TTL_SECONDS, TicketStoreUnavailable, issue_ticket
 
 router = APIRouter(tags=["submissions"])
-
 logger = logging.getLogger(__name__)
 
 
@@ -98,6 +97,17 @@ def _create_submission(
         count_query = count_query.where(ProblemTestCase.is_hidden.is_(False))
     if not (db.scalar(count_query) or 0):
         raise HTTPException(status_code=400, detail="This problem has no tests to run against")
+
+    # Rate limit AFTER validation and visibility checks, so invalid or hidden requests
+    # do not use up the user's budget. Run and Submit share one budget.
+    rate_limit.enforce(
+        db,
+        request,
+        user,
+        "submissions",
+        settings.rate_limit_submissions_per_minute,
+        message="Too many submissions.",
+    )
 
     # 1. Store the submission as QUEUED (the database is the source of truth).
     submission = Submission(
@@ -233,3 +243,43 @@ def get_submission(
         # Security: 404, not 403, so nobody can probe which submission ids exist.
         raise HTTPException(status_code=404, detail="Submission not found")
     return _detail(db, submission, problem, user)
+
+
+@router.post("/submissions/{submission_id}/ws-ticket", response_model=WsTicketOut)
+def create_ws_ticket(
+    submission_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WsTicketOut:
+    """A short-lived, one-time ticket for the live-results WebSocket. Owner only."""
+    submission = db.get(Submission, submission_id)
+    if submission is None:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    if submission.user_id != user.id:
+        log_event(
+            db,
+            action="submission.ws_ticket",
+            outcome=AuditOutcome.DENIED,
+            request=request,
+            user_id=user.id,
+            target_type="submission",
+            target_id=str(submission_id),
+        )
+        # Security: 404, so nobody can probe which submission ids exist.
+        raise HTTPException(status_code=404, detail="Submission not found")
+
+    rate_limit.enforce(
+        db,
+        request,
+        user,
+        "ws_ticket",
+        settings.rate_limit_ws_tickets_per_minute,
+        message="Too many requests.",
+    )
+    try:
+        token = issue_ticket(submission.id, user.id)
+    except TicketStoreUnavailable as exc:
+        logger.error("Could not issue a WebSocket ticket: %s", exc)
+        raise HTTPException(status_code=503, detail="Live updates are unavailable. Please try again.")
+    return WsTicketOut(ticket=token, expires_in=TICKET_TTL_SECONDS)

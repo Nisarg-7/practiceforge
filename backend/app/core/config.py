@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     recovery_interval_seconds: int = 30
     # A QUEUED submission older than this gets its job re-created if the job was lost.
     queued_grace_seconds: int = 30
+    # Rate limits, per user per minute.
+    rate_limit_submissions_per_minute: int = 10  # Run and Submit share this budget
+    rate_limit_ai_per_minute: int = 20  # used from Phase 5
+    rate_limit_ws_tickets_per_minute: int = 30
 
     @field_validator("jwt_secret_key")
     @classmethod
@@ -55,6 +59,17 @@ class Settings(BaseSettings):
     def at_least_five_seconds(cls, value: int) -> int:
         if value < 5:
             raise ValueError("RECOVERY_INTERVAL_SECONDS and QUEUED_GRACE_SECONDS must be at least 5")
+        return value
+
+    @field_validator(
+        "rate_limit_submissions_per_minute",
+        "rate_limit_ai_per_minute",
+        "rate_limit_ws_tickets_per_minute",
+    )
+    @classmethod
+    def sensible_rate_limit(cls, value: int) -> int:
+        if not 1 <= value <= 1000:
+            raise ValueError("Rate limits must be between 1 and 1000 per minute")
         return value
 
     @property
