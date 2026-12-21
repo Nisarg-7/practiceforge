@@ -13,10 +13,11 @@ from app.api.problems import router as problems_router
 from app.api.submissions import router as submissions_router
 from app.api.topics import router as topics_router
 from app.api.users import router as users_router
+from app.api.ws import router as ws_router
 from app.core.config import settings
 from app.core.errors import http_error_handler, validation_error_handler
 
-app = FastAPI(title="PracticeForge API", version="0.4.0-dev")
+app = FastAPI(title="PracticeForge API", version="0.4.0")
 
 app.add_exception_handler(StarletteHTTPException, http_error_handler) #type: ignore 
 app.add_exception_handler(RequestValidationError, validation_error_handler) #type: ignore 
@@ -36,7 +37,7 @@ async def reject_nul_in_query(request: Request, call_next):
 # Security: only the listed frontend origins may call the API from a browser.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origin_list, #type: ignore
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -51,3 +52,4 @@ app.include_router(admin_worker_router, prefix="/api/v1")
 app.include_router(topics_router, prefix="/api/v1")
 app.include_router(problems_router, prefix="/api/v1")
 app.include_router(submissions_router, prefix="/api/v1")
+app.include_router(ws_router, prefix="/api/v1")

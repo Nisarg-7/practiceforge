@@ -5,6 +5,8 @@ Safe to call again after a crash: old partial results are deleted first, a finis
 submission is left alone, a submission another worker is actively grading is skipped,
 and after MAX_ATTEMPTS the submission is marked failed.
 Verdicts still come only from app.services.grading (deterministic code, never AI).
+
+After every step a small status event is published for the live WebSocket (best effort).
 """
 
 import logging
@@ -20,6 +22,7 @@ from app.models.case_result import CaseResult
 from app.models.problem import Problem
 from app.models.submission import Submission, SubmissionKind, SubmissionStatus, Verdict
 from app.models.test_case import ProblemTestCase
+from app.services.events import publish_event
 from app.services.grading import GradingInfrastructureError, final_verdict, grade_case
 
 logger = logging.getLogger(__name__)
@@ -41,6 +44,14 @@ def _finish(db: Session, submission: Submission, status: SubmissionStatus, verdi
     submission.finished_at = _now()
     submission.last_activity_at = None  # finished: nobody is working on it any more
     db.commit()
+    publish_event(
+        submission.id,
+        {
+            "type": "done",
+            "status": status.value,
+            "final_verdict": verdict.value if verdict else None,
+        },
+    )
 
 
 def _discard_partial_results(db: Session, submission_id: uuid.UUID) -> None:
@@ -99,6 +110,11 @@ def process_submission(
     submission.last_activity_at = _now()
     db.execute(delete(CaseResult).where(CaseResult.submission_id == submission.id))
     db.commit()
+    # A "status" event also tells the browser to clear any results from a crashed earlier attempt.
+    publish_event(
+        submission.id,
+        {"type": "status", "status": "RUNNING", "attempts": submission.attempts},
+    )
 
     started = time.monotonic()
     outcomes = []
@@ -129,7 +145,17 @@ def process_submission(
                 )
             )
             submission.last_activity_at = _now()  # sign of life
-            db.commit()  # saved after every test: a crash keeps the progress (live updates later)
+            db.commit()  # saved after every test: a crash keeps the progress
+            publish_event(
+                submission.id,
+                {
+                    "type": "case",
+                    "position": case.position,
+                    "is_hidden": case.is_hidden,
+                    "verdict": outcome.verdict.value,
+                    "time_ms": outcome.time_ms,
+                },
+            )
         _finish(db, submission, SubmissionStatus.DONE, final_verdict(outcomes))
     except GradingInfrastructureError as exc:
         # Not the student's fault: no verdict. Details stay in the server log only.
