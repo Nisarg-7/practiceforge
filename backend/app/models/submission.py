@@ -44,6 +44,8 @@ class Submission(Base):
         # Security: bound the size of untrusted input at the database level too.
         CheckConstraint("char_length(code) <= 50000", name="code_length"),
         Index("ix_submissions_user_created", "user_id", "created_at"),
+        # Used by the recovery loop to find stuck submissions quickly.
+        Index("ix_submissions_status_activity", "status", "last_activity_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -66,11 +68,15 @@ class Submission(Base):
     final_verdict: Mapped[Verdict | None] = mapped_column(
         Enum(Verdict, native_enum=False, length=20), nullable=True
     )
-    # How many times the worker has tried this job (used for bounded retries in Phase 4).
+    # How many times a worker has started this job (bounded retries).
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
     finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Last sign of life while a worker is grading this submission. Cleared when it finishes.
+    last_activity_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

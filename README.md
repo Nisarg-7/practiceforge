@@ -43,7 +43,7 @@ Requires Docker Desktop, Python 3.12, Node 20+ and Git (developed on WSL2 Ubuntu
 
 ```bash
 cp .env.example .env                 # then set POSTGRES_PASSWORD, DATABASE_URL and JWT_SECRET_KEY
-docker compose up -d                 # PostgreSQL on localhost:5433
+docker compose up -d                 # PostgreSQL on localhost:5433 and Redis on localhost:6380
 
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
@@ -60,6 +60,12 @@ In a second terminal:
 cd frontend
 npm install
 npm run dev                          # http://localhost:5173
+```
+
+In a third terminal, start the grading worker (submissions wait in the queue without it):
+
+```bash
+./worker/start.sh
 ```
 
 Run the backend tests: `cd backend && pytest -v`

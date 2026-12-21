@@ -72,3 +72,19 @@ Roles: S = Student, I = Instructor, A = Admin. "Own" means object-level check.
 - Paging: `?page=1&page_size=20`.
 - Verdict values: ACCEPTED, WRONG_ANSWER, TIME_LIMIT, MEMORY_LIMIT, RUNTIME_ERROR, COMPILE_ERROR.
 - WebSocket message: `{"test_case_position": 2, "verdict": "ACCEPTED", "time_ms": 18}`, then a final `{"done": true, "final_verdict": "..."}`.
+## Added in Phase 4
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /admin/worker/status | A | Worker heartbeat, queue depth, counts of queued, running, failed and stale submissions |
+
+## Rate limiting
+- `429` with a `Retry-After` header (seconds) when a user exceeds the limit. Error code `RATE_LIMITED`.
+- `503` when the limiter or the ticket store cannot reach Redis.
+- `POST /submissions/{id}/ws-ticket` response: `{"ticket": "...", "expires_in": 30}`. Single-use. Owner only; other users get 404.
+
+## Live updates (WebSocket)
+`WS /api/v1/ws/submissions/{id}?ticket=...` (owner only; ticket from `POST /submissions/{id}/ws-ticket`).
+Messages (JSON): `{"type":"snapshot","status","final_verdict","attempts","cases":[{"position","is_hidden","verdict","time_ms"}]}`,
+`{"type":"status","status":"RUNNING","attempts"}`, `{"type":"case","position","is_hidden","verdict","time_ms"}`,
+`{"type":"done","status","final_verdict"}` (the server then closes), and `{"type":"ping"}`.
+Close codes: 1008 invalid ticket, origin or submission; 1013 too many connections; 1011 server problem.

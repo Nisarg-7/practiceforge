@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,17 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     sandbox_max_concurrent: int = 2
     submission_total_timeout_seconds: int = 60
+    grading_mode: Literal["inline", "queue"] = "queue"
+    # A RUNNING submission with no sign of life for this long is treated as crashed.
+    submission_stale_seconds: int = 120
+    # How often the worker looks for stuck submissions.
+    recovery_interval_seconds: int = 30
+    # A QUEUED submission older than this gets its job re-created if the job was lost.
+    queued_grace_seconds: int = 30
+    # Rate limits, per user per minute.
+    rate_limit_submissions_per_minute: int = 10  # Run and Submit share this budget
+    rate_limit_ai_per_minute: int = 20  # used from Phase 5
+    rate_limit_ws_tickets_per_minute: int = 30
 
     @field_validator("jwt_secret_key")
     @classmethod
@@ -31,6 +43,33 @@ class Settings(BaseSettings):
         # Security: refuse to start with a weak signing key.
         if len(value) < 32:
             raise ValueError("JWT_SECRET_KEY must be at least 32 characters")
+        return value
+
+    @field_validator("submission_stale_seconds")
+    @classmethod
+    def stale_must_outlast_one_test(cls, value: int) -> int:
+        # The slowest legal single test takes about 12 s. A smaller value could make
+        # recovery steal a submission from a worker that is still alive.
+        if value < 20:
+            raise ValueError("SUBMISSION_STALE_SECONDS must be at least 20")
+        return value
+
+    @field_validator("recovery_interval_seconds", "queued_grace_seconds")
+    @classmethod
+    def at_least_five_seconds(cls, value: int) -> int:
+        if value < 5:
+            raise ValueError("RECOVERY_INTERVAL_SECONDS and QUEUED_GRACE_SECONDS must be at least 5")
+        return value
+
+    @field_validator(
+        "rate_limit_submissions_per_minute",
+        "rate_limit_ai_per_minute",
+        "rate_limit_ws_tickets_per_minute",
+    )
+    @classmethod
+    def sensible_rate_limit(cls, value: int) -> int:
+        if not 1 <= value <= 1000:
+            raise ValueError("Rate limits must be between 1 and 1000 per minute")
         return value
 
     @property
