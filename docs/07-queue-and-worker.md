@@ -44,3 +44,19 @@ Known limitations: Redis has no password (localhost only); the admin sandbox hea
 ## WebSocket tickets (Day 23)
 
 Browsers cannot send an Authorization header on a WebSocket. `POST /submissions/{id}/ws-ticket` (owner only, rate limited) returns a random ticket valid for 30 s. Redis stores only its SHA-256 hash, and `GETDEL` makes it single-use. The WebSocket endpoint (Day 24) consumes it.
+
+## Live results over WebSocket (Day 24)
+
+    Worker -> publish status event -> Redis channel practiceforge:sub:<submission id>
+    API    <- subscribes -> forwards to the browser (WebSocket /api/v1/ws/submissions/{id}?ticket=...)
+    Browser on "done" -> GET /submissions/{id} (full details, hidden tests masked)
+
+| Rule | Why |
+|---|---|
+| Events carry status only (position, verdict, time); the server strips every other key | No code, input or output can reach a browser through Redis |
+| Subscribe to the channel BEFORE reading the snapshot | No event can fall in the gap; duplicates are harmless |
+| Snapshot from PostgreSQL on connect, plus a database re-check every 5 s | Pub/sub is fire and forget; a lost event cannot leave the browser stuck |
+| Origin check plus one-time ticket (bound to one submission and one user) | Browsers apply no CORS to WebSockets (cross-site hijacking) |
+| 20 connections, 3 minutes each, ping every 10 s, disconnect detection | Bounded resources |
+| The browser falls back to polling when live updates fail | Live updates are an enhancement, not a dependency |
+| Publishing is best effort | Redis trouble never stops grading |

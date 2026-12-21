@@ -59,3 +59,10 @@ def memory_rate_limiter(monkeypatch: pytest.MonkeyPatch) -> None:
         return counters[key]
 
     monkeypatch.setattr(rate_limit, "_incr", incr)
+
+
+@pytest.fixture(autouse=True)
+def quiet_live_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Grading tests must not broadcast on the real Redis (a running worker page might
+    be listening). Event tests install their own recorder or use the real function."""
+    monkeypatch.setattr("app.services.submission_runner.publish_event", lambda *args, **kwargs: True)
