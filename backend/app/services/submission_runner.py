@@ -7,6 +7,8 @@ and after MAX_ATTEMPTS the submission is marked failed.
 Verdicts still come only from app.services.grading (deterministic code, never AI).
 
 After every step a small status event is published for the live WebSocket (best effort).
+After grading, a help explanation is created for the first failing test (best effort too:
+a problem there can never change the verdict or fail the grading).
 """
 
 import logging
@@ -23,6 +25,7 @@ from app.models.problem import Problem
 from app.models.submission import Submission, SubmissionKind, SubmissionStatus, Verdict
 from app.models.test_case import ProblemTestCase
 from app.services.events import publish_event
+from app.services.explanations import create_fallback_explanation
 from app.services.grading import GradingInfrastructureError, final_verdict, grade_case
 
 logger = logging.getLogger(__name__)
@@ -60,6 +63,15 @@ def _discard_partial_results(db: Session, submission_id: uuid.UUID) -> None:
     db.rollback()
     db.execute(delete(CaseResult).where(CaseResult.submission_id == submission_id))
     db.commit()
+
+
+def _explain(db: Session, submission_id: uuid.UUID) -> None:
+    """Best effort. Explanations are help only: a failure here must not change the verdict."""
+    try:
+        create_fallback_explanation(db, submission_id)
+    except Exception:
+        logger.exception("Could not create an explanation for submission %s", submission_id)
+        db.rollback()
 
 
 def _graded_elsewhere(submission: Submission) -> bool:
@@ -103,6 +115,7 @@ def process_submission(
         return submission
 
     # Start (or restart) the work: count the attempt and clear leftovers from a crashed run.
+    # Deleting the results also deletes their explanations (ON DELETE CASCADE).
     submission.attempts += 1
     submission.status = SubmissionStatus.RUNNING
     submission.final_verdict = None
@@ -156,6 +169,8 @@ def process_submission(
                     "time_ms": outcome.time_ms,
                 },
             )
+        # The explanation exists BEFORE the "done" event, so the browser can fetch it at once.
+        _explain(db, submission.id)
         _finish(db, submission, SubmissionStatus.DONE, final_verdict(outcomes))
     except GradingInfrastructureError as exc:
         # Not the student's fault: no verdict. Details stay in the server log only.

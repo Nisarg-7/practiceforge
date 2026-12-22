@@ -8,6 +8,7 @@ from app.api.admin import router as admin_router
 from app.api.admin_sandbox import router as admin_sandbox_router
 from app.api.admin_worker import router as admin_worker_router
 from app.api.auth import router as auth_router
+from app.api.explanations import router as explanations_router
 from app.api.health import router as health_router
 from app.api.problems import router as problems_router
 from app.api.submissions import router as submissions_router
@@ -17,7 +18,7 @@ from app.api.ws import router as ws_router
 from app.core.config import settings
 from app.core.errors import http_error_handler, validation_error_handler
 
-app = FastAPI(title="PracticeForge API", version="0.4.0")
+app = FastAPI(title="PracticeForge API", version="0.5.0-dev")
 
 app.add_exception_handler(StarletteHTTPException, http_error_handler) #type: ignore 
 app.add_exception_handler(RequestValidationError, validation_error_handler) #type: ignore 
@@ -52,4 +53,5 @@ app.include_router(admin_worker_router, prefix="/api/v1")
 app.include_router(topics_router, prefix="/api/v1")
 app.include_router(problems_router, prefix="/api/v1")
 app.include_router(submissions_router, prefix="/api/v1")
+app.include_router(explanations_router, prefix="/api/v1")
 app.include_router(ws_router, prefix="/api/v1")
