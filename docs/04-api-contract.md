@@ -88,3 +88,8 @@ Messages (JSON): `{"type":"snapshot","status","final_verdict","attempts","cases"
 `{"type":"status","status":"RUNNING","attempts"}`, `{"type":"case","position","is_hidden","verdict","time_ms"}`,
 `{"type":"done","status","final_verdict"}` (the server then closes), and `{"type":"ping"}`.
 Close codes: 1008 invalid ticket, origin or submission; 1013 too many connections; 1011 server problem.
+
+## Explanations
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /submissions/{id}/explanations | owner (APPROVED only), problem author and Admin (all) | Text only; hidden-test explanations are generic. Other users get 404 and an audit row. |
