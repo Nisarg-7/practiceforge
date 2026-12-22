@@ -1,3 +1,4 @@
+from app.models.ai_explanation import AiExplanation, ExplanationSource, ReviewStatus
 from app.models.audit_log import AuditLog, AuditOutcome
 from app.models.case_result import CaseResult
 from app.models.problem import Difficulty, Problem
@@ -8,14 +9,17 @@ from app.models.topic import ProblemTopic, Topic
 from app.models.user import Role, User
 
 __all__ = [
+    "AiExplanation",
     "AuditLog",
     "AuditOutcome",
     "CaseResult",
     "Difficulty",
+    "ExplanationSource",
     "Problem",
     "ProblemTestCase",
     "ProblemTopic",
     "RefreshToken",
+    "ReviewStatus",
     "Role",
     "Submission",
     "SubmissionKind",
