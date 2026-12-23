@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.api.problems import _can_manage
 from app.db.session import get_db
-from app.models.ai_explanation import AiExplanation, ReviewStatus
+from app.models.ai_explanation import AiExplanation, ExplanationSource, ReviewStatus
 from app.models.audit_log import AuditOutcome
 from app.models.case_result import CaseResult
 from app.models.problem import Problem
@@ -27,7 +27,8 @@ def list_explanations(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ExplanationOut]:
-    """The submitter sees APPROVED explanations only. The problem's author and Admins see all."""
+    """The submitter sees APPROVED explanations only (an approved AI text replaces the
+    template). The problem's author and Admins see everything, with its review status."""
     submission = db.get(Submission, submission_id)
     if submission is None:
         raise HTTPException(status_code=404, detail="Submission not found")
@@ -57,7 +58,19 @@ def list_explanations(
         # Unreviewed or rejected explanations are never shown to the Student.
         query = query.where(AiExplanation.review_status == ReviewStatus.APPROVED)
 
-    rows = db.execute(query.order_by(ProblemTestCase.position)).all()
+    rows = db.execute(query.order_by(ProblemTestCase.position, AiExplanation.source)).all()
+
+    if not manage:
+        # One text per failed test: an approved AI explanation replaces the template.
+        best: dict[uuid.UUID, tuple] = {}
+        for entry in rows:
+            current = best.get(entry[0].test_result_id)
+            if current is None or (
+                entry[0].source == ExplanationSource.AI and current[0].source != ExplanationSource.AI
+            ):
+                best[entry[0].test_result_id] = entry
+        rows = sorted(best.values(), key=lambda entry: entry[1])
+
     return [
         ExplanationOut(
             id=item.id,

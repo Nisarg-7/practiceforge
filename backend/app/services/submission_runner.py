@@ -25,7 +25,7 @@ from app.models.problem import Problem
 from app.models.submission import Submission, SubmissionKind, SubmissionStatus, Verdict
 from app.models.test_case import ProblemTestCase
 from app.services.events import publish_event
-from app.services.explanations import create_fallback_explanation
+from app.services.explanations import create_explanation
 from app.services.grading import GradingInfrastructureError, final_verdict, grade_case
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ def _discard_partial_results(db: Session, submission_id: uuid.UUID) -> None:
 def _explain(db: Session, submission_id: uuid.UUID) -> None:
     """Best effort. Explanations are help only: a failure here must not change the verdict."""
     try:
-        create_fallback_explanation(db, submission_id)
+        create_explanation(db, submission_id)
     except Exception:
         logger.exception("Could not create an explanation for submission %s", submission_id)
         db.rollback()
