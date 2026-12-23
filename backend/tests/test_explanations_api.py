@@ -169,7 +169,7 @@ def test_a_failure_while_explaining_never_changes_the_verdict(monkeypatch: pytes
         raise RuntimeError("boom")
 
     monkeypatch.setattr(submission_runner, "grade_case", fake_grader(Verdict.WRONG_ANSWER))
-    monkeypatch.setattr(submission_runner, "create_fallback_explanation", explode)
+    monkeypatch.setattr(submission_runner, "create_explanation", explode)
     _, student, sid = prepare_submission()
     process(sid)
     submission, _ = load(sid)
@@ -198,10 +198,10 @@ def test_database_rejects_confidence_out_of_range(monkeypatch: pytest.MonkeyPatc
             session.commit()
 
 
-def test_database_allows_only_one_explanation_per_result(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_database_allows_only_one_explanation_per_result_and_source(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(submission_runner, "grade_case", fake_grader(Verdict.WRONG_ANSWER))
     _, _, sid = prepare_submission()
-    process(sid)  # already created the template explanation for position 1
+    process(sid)  # already created the FALLBACK explanation for position 1
     with pytest.raises(IntegrityError):
         with SessionLocal() as session:
             first = session.scalar(
@@ -212,7 +212,7 @@ def test_database_allows_only_one_explanation_per_result(monkeypatch: pytest.Mon
             session.add(
                 AiExplanation(
                     test_result_id=first,
-                    source=ExplanationSource.AI,
+                    source=ExplanationSource.FALLBACK,
                     model_name="x",
                     model_version="1",
                     explanation="a",

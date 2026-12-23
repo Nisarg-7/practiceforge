@@ -140,3 +140,5 @@ erDiagram
 - `TOPIC_MASTERY` has a composite key (`user_id`, `topic_id`); indexes will be added with the analytics queries in Phase 6.
 ## Added in Phase 5
 `AI_EXPLANATIONS` also has `fallback_reason` (string, nullable). It stores why the template was used (for example `ai_not_configured`, later `timeout`, `malformed`, `low_confidence`). `test_result_id` is unique: one explanation per test result.
+
+Day 26: the unique key of `AI_EXPLANATIONS` is now (`test_result_id`, `source`). A failed test can have one template row and one AI row.

@@ -22,3 +22,24 @@ The judge decides every verdict with plain code. The AI layer only EXPLAINS a fa
 
 ## Template fallback
 Deterministic text from facts: the first differing line, a case-only or spacing-only difference, empty output, line counts, the last traceback line and its line number, and a hint per error type.
+## The AI path (Day 26)
+
+    failed submission -> template row (always, APPROVED)
+                      -> AI attempt -> valid + confident? -> AI row (PENDING, Instructor reviews)
+                                    -> otherwise: only the template, with fallback_reason
+
+| Rule | Why |
+|---|---|
+| `AiProvider` interface; `FakeProvider` for tests; the real provider is chosen on Day 27 | Never depend on one hosted service |
+| The template is always stored (APPROVED); the AI row is extra (PENDING) | Students get help at once; AI text needs review |
+| A student sees the approved AI text instead of the template, never a PENDING or REJECTED one | Review is enforced in the SQL query |
+| Hidden test data is never sent to a model; a hidden compile error sends code and error only | Prompts must not leak hidden tests |
+| Student code is wrapped in tags, tags inside it are removed, and the system prompt calls it untrusted data | Prompt-injection hygiene. The real defence is validation plus review |
+| Output must be one JSON object passing `ExplanationDraft`, with no code block | Untrusted output; hints, not full solutions |
+| Hard timeout (`AI_TIMEOUT_SECONDS`, default 15) enforced outside the provider | A stuck provider cannot stall grading |
+| Confidence below `AI_MIN_CONFIDENCE` (0.6) means template only | Low-confidence text is not shown |
+| Own rate limit (`RATE_LIMIT_AI_PER_MINUTE`); a broken limiter means no AI call | Protects a free quota; fail closed |
+| `fallback_reason` records why: ai_not_configured, hidden_test, rate_limited, rate_limit_unavailable, timeout, provider_error, malformed, policy, low_confidence, awaiting_review | Auditable |
+| `FakeProvider` is ignored unless APP_ENV is development | A canned provider must not run elsewhere |
+
+Known trade-off: explanations are created before the "done" event, so a slow model delays the final result by up to the timeout.
