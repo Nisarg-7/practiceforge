@@ -34,8 +34,13 @@ class Settings(BaseSettings):
     queued_grace_seconds: int = 30
     # Rate limits, per user per minute.
     rate_limit_submissions_per_minute: int = 10  # Run and Submit share this budget
-    rate_limit_ai_per_minute: int = 20  # used from Phase 5
+    rate_limit_ai_per_minute: int = 20  # AI explanation calls
     rate_limit_ws_tickets_per_minute: int = 30
+    # AI layer. "none" = template explanations only. "fake" = a canned demo provider
+    # (development only). Day 27 adds a real provider name here.
+    ai_provider: Literal["none", "fake"] = "none"
+    ai_timeout_seconds: int = 15
+    ai_min_confidence: float = 0.6
 
     @field_validator("jwt_secret_key")
     @classmethod
@@ -72,9 +77,24 @@ class Settings(BaseSettings):
             raise ValueError("Rate limits must be between 1 and 1000 per minute")
         return value
 
+    @field_validator("ai_timeout_seconds")
+    @classmethod
+    def sensible_ai_timeout(cls, value: int) -> int:
+        # Explanations are created before the "done" event, so a long timeout delays results.
+        if not 1 <= value <= 60:
+            raise ValueError("AI_TIMEOUT_SECONDS must be between 1 and 60")
+        return value
+
+    @field_validator("ai_min_confidence")
+    @classmethod
+    def sensible_confidence(cls, value: float) -> float:
+        if not 0.0 <= value <= 1.0:
+            raise ValueError("AI_MIN_CONFIDENCE must be between 0 and 1")
+        return value
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
 
-settings = Settings() #type: ignore 
+settings = Settings()

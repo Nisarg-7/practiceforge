@@ -2,7 +2,17 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, Float, ForeignKey, String, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -20,10 +30,15 @@ class ReviewStatus(str, enum.Enum):
 
 
 class AiExplanation(Base):
-    """Help text for ONE failed test result. It never changes a verdict."""
+    """Help text for ONE failed test result. It never changes a verdict.
+
+    A result can have one FALLBACK row (the template, shown at once) and one AI row
+    (shown to the student only after an Instructor approves it).
+    """
 
     __tablename__ = "ai_explanations"
     __table_args__ = (
+        UniqueConstraint("test_result_id", "source", name="uq_ai_explanations_test_result_source"),
         # The database also bounds the text (the API schema is stricter).
         CheckConstraint(
             "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="confidence_range"
@@ -33,16 +48,16 @@ class AiExplanation(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    # One explanation per test result. Deleting the result (a regrade) deletes it too.
+    # Deleting the result (a regrade) deletes its explanations too.
     test_result_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("test_results.id", ondelete="CASCADE"), unique=True
+        ForeignKey("test_results.id", ondelete="CASCADE")
     )
     source: Mapped[ExplanationSource] = mapped_column(
         Enum(ExplanationSource, native_enum=False, length=20)
     )
     model_name: Mapped[str] = mapped_column(String(100))  # "template" for the fallback
     model_version: Mapped[str] = mapped_column(String(50))
-    # Why the fallback was used, e.g. "ai_not_configured" (later: "timeout", "malformed", "low_confidence").
+    # Why the template was used: "ai_not_configured", "hidden_test", "timeout", "malformed", ...
     fallback_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
     explanation: Mapped[str] = mapped_column(Text)
     hint: Mapped[str] = mapped_column(Text)
