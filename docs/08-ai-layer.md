@@ -43,3 +43,31 @@ Deterministic text from facts: the first differing line, a case-only or spacing-
 | `FakeProvider` is ignored unless APP_ENV is development | A canned provider must not run elsewhere |
 
 Known trade-off: explanations are created before the "done" event, so a slow model delays the final result by up to the timeout.
+
+## Provider choice (Day 27, checked 24 Dec 2026)
+
+| Option | Verdict |
+|---|---|
+| **Groq free tier (chosen)** | No card, very fast, OpenAI-compatible. Limits changed several times in 2026 and are only shown reliably in the console (Settings, Limits). |
+| Google Gemini free tier | Usable, but free-tier prompts may be used by Google. Reachable through the same class if its compatibility endpoint is configured. |
+| OpenRouter free models | Same class, different base URL. |
+| Local Ollama | No data leaves the laptop, but only tiny models fit in a 4 GB WSL cap, with weak explanations. Same class with `http://localhost:11434/v1`. |
+
+`OpenAiCompatibleProvider` talks to any host with `POST {base_url}/chat/completions`. Switching hosts means changing `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` in `.env`, with no code change.
+
+| Rule | Why |
+|---|---|
+| `AI_BASE_URL` must be https unless it is localhost | Code and the key must not travel in plain text |
+| The key is a `SecretStr`, hidden from `repr`, and provider errors contain only `HTTP <status>` | No key or prompt in logs |
+| Redirects are not followed | A redirect cannot carry the key elsewhere |
+| Responses over 200 KB are rejected | Bounded memory |
+| `AI_JSON_MODE=false` if a model rejects JSON mode | Our parser is the real gate |
+
+Privacy: the model sees the student's code, the problem title, the visible test and the error. It never sees emails or names, and hidden test data never leaves the machine. Free tiers may log or train on prompts, so practice code must not contain secrets.
+
+## Evaluation (`python -m app.scripts.ai_eval`)
+8 synthetic failures (wrong answer x3, runtime error x3, syntax error, time limit). "Usable" means valid JSON, within limits, no code block, confidence at or above `AI_MIN_CONFIDENCE`. Correctness of the advice is judged by reading it.
+
+| Date | Model | Usable | Avg latency | My notes on correctness |
+|---|---|---|---|---|
+| (fill in after your run) | | / 8 | s | |
