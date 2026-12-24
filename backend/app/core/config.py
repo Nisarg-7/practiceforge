@@ -1,11 +1,15 @@
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/config.py -> parents[3] is the repo root, where .env lives
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
+# Hosts where plain http is acceptable (nothing crosses the internet).
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 class Settings(BaseSettings):
@@ -37,10 +41,16 @@ class Settings(BaseSettings):
     rate_limit_ai_per_minute: int = 20  # AI explanation calls
     rate_limit_ws_tickets_per_minute: int = 30
     # AI layer. "none" = template explanations only. "fake" = a canned demo provider
-    # (development only). Day 27 adds a real provider name here.
-    ai_provider: Literal["none", "fake"] = "none"
+    # (development only). "openai_compatible" = any host with a /chat/completions endpoint.
+    ai_provider: Literal["none", "fake", "openai_compatible"] = "none"
     ai_timeout_seconds: int = 15
     ai_min_confidence: float = 0.6
+    ai_base_url: str = ""
+    ai_model: str = ""
+    ai_model_version: str = "latest"  # a label you choose; hosted models rarely expose a version
+    ai_api_key: SecretStr = SecretStr("")
+    ai_json_mode: bool = True
+    ai_max_output_tokens: int = 1000
 
     @field_validator("jwt_secret_key")
     @classmethod
@@ -92,9 +102,32 @@ class Settings(BaseSettings):
             raise ValueError("AI_MIN_CONFIDENCE must be between 0 and 1")
         return value
 
+    @field_validator("ai_max_output_tokens")
+    @classmethod
+    def sensible_output_budget(cls, value: int) -> int:
+        if not 100 <= value <= 4000:
+            raise ValueError("AI_MAX_OUTPUT_TOKENS must be between 100 and 4000")
+        return value
+
+    @field_validator("ai_base_url")
+    @classmethod
+    def safe_ai_base_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value:
+            return value
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("AI_BASE_URL must be a full http(s) URL")
+        if parsed.username or parsed.password:
+            raise ValueError("AI_BASE_URL must not contain credentials")
+        # Security: code and the API key must never travel over plain http across the internet.
+        if parsed.scheme == "http" and parsed.hostname not in LOCAL_HOSTS:
+            raise ValueError("AI_BASE_URL must use https unless it points to localhost")
+        return value
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
 
-settings = Settings()
+settings = Settings() #type: ignore 
