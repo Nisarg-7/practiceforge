@@ -71,3 +71,16 @@ Privacy: the model sees the student's code, the problem title, the visible test 
 | Date | Model | Usable | Avg latency | My notes on correctness |
 |---|---|---|---|---|
 | (fill in after your run) | | / 8 | s | |
+
+## Review (Day 28)
+
+| Rule | Why |
+|---|---|
+| AI rows start PENDING; only an Instructor (own problems) or Admin can approve or reject | Students must not see unreviewed model text |
+| Approved AI text replaces the template for the student; rejected or pending keeps the template | One query rule in the explanations endpoint |
+| A decision can be changed later | A wrongly approved text must be revocable |
+| Template rows are not reviewable (409) | They are deterministic and approved automatically |
+| The queue is scoped by `problem.author_id` inside the SQL query; strangers get 404 plus an audit row | Object-level authorization without loading other people's rows |
+| Reviewers see the student's code and the failed test, but no name or email | Enough context to judge, no identity |
+| Audit actions: `explanation.approve`, `explanation.reject` (once per real change), `explanation.review` and `explanation.review_read` when denied | Who decided what, and who tried to read what they should not |
+| A review never changes a verdict | Verdicts are decided by the judge only |

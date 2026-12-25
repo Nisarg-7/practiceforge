@@ -93,3 +93,10 @@ Close codes: 1008 invalid ticket, origin or submission; 1013 too many connection
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET | /submissions/{id}/explanations | owner (APPROVED only), problem author and Admin (all) | Text only; hidden-test explanations are generic. Other users get 404 and an audit row. |
+
+## Review (Instructor and Admin)
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /review/explanations?status=PENDING | I (own problems), A (all) | AI explanations only, paginated. No student identity. |
+| GET | /review/explanations/{id} | I (own problem), A | Adds the student's code and the failed test. Others get 404 and an audit row. |
+| PATCH | /review/explanations/{id} | I (own problem), A | Body `{"decision": "APPROVE" or "REJECT"}`. Template rows give 409. A repeated decision is a no-op. |
