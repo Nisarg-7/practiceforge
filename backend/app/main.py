@@ -11,6 +11,7 @@ from app.api.auth import router as auth_router
 from app.api.explanations import router as explanations_router
 from app.api.health import router as health_router
 from app.api.problems import router as problems_router
+from app.api.review import router as review_router
 from app.api.submissions import router as submissions_router
 from app.api.topics import router as topics_router
 from app.api.users import router as users_router
@@ -54,4 +55,5 @@ app.include_router(topics_router, prefix="/api/v1")
 app.include_router(problems_router, prefix="/api/v1")
 app.include_router(submissions_router, prefix="/api/v1")
 app.include_router(explanations_router, prefix="/api/v1")
+app.include_router(review_router, prefix="/api/v1")
 app.include_router(ws_router, prefix="/api/v1")
