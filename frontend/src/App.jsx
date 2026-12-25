@@ -2,6 +2,7 @@ import { Link, Navigate, Route, Routes } from "react-router-dom";
 
 import ProtectedRoute from "./auth/ProtectedRoute";
 import Layout from "./components/Layout";
+import AdminSandboxPage from "./pages/AdminSandboxPage";
 import AuthorDashboardPage from "./pages/AuthorDashboardPage";
 import CreateProblemPage from "./pages/CreateProblemPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -9,9 +10,9 @@ import LoginPage from "./pages/LoginPage";
 import ProblemDetailPage from "./pages/ProblemDetailPage";
 import ProblemsPage from "./pages/ProblemsPage";
 import RegisterPage from "./pages/RegisterPage";
+import ReviewQueuePage from "./pages/ReviewQueuePage";
 import SubmissionDetailPage from "./pages/SubmissionDetailPage";
 import SubmissionsPage from "./pages/SubmissionsPage";
-import AdminSandboxPage from "./pages/AdminSandboxPage";
 
 function NotFound() {
   return (
@@ -45,10 +46,11 @@ export default function App() {
         <Route element={<Layout />}>
           <Route path="/problems/new" element={<CreateProblemPage />} />
           <Route path="/author" element={<AuthorDashboardPage />} />
+          <Route path="/review" element={<ReviewQueuePage />} />
         </Route>
       </Route>
 
-            <Route element={<ProtectedRoute roles={["ADMIN"]} />}>
+      <Route element={<ProtectedRoute roles={["ADMIN"]} />}>
         <Route element={<Layout />}>
           <Route path="/admin/sandbox" element={<AdminSandboxPage />} />
         </Route>
