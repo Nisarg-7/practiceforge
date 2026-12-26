@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { getErrorMessage } from "../api/client";
 import { getSubmission } from "../api/submissions";
+import CodeWithComments from "../components/CodeWithComments";
 import ResultsPanel from "../components/ResultsPanel";
 
 export default function SubmissionDetailPage() {
@@ -59,8 +60,7 @@ export default function SubmissionDetailPage() {
 
       <section>
         <h2 className="mb-2 text-lg font-semibold">Code</h2>
-        {/* Plain text in <pre>: React escapes it, so submitted code can never run in the page. */}
-        <pre className="overflow-x-auto rounded border bg-gray-900 p-3 text-sm text-gray-100">{s.code}</pre>
+        <CodeWithComments submissionId={s.id} code={s.code} />
       </section>
 
       <ResultsPanel result={s} />
