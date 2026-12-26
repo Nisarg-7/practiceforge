@@ -16,6 +16,10 @@ _hasher = PasswordHasher()
 # response time does not reveal whether an account exists (timing side channel).
 _DUMMY_HASH = _hasher.hash("dummy-password-for-timing")
 
+# Small tolerance for clock differences (for example a WSL clock that is corrected after sleep).
+# It is tiny compared with the 15-minute token lifetime.
+CLOCK_SKEW_LEEWAY_SECONDS = 10
+
 
 def hash_password(password: str) -> str:
     return _hasher.hash(password)
@@ -54,6 +58,7 @@ def decode_access_token(token: str) -> uuid.UUID | None:
             # Security: pin the algorithm list, so a forged "alg" header is never trusted.
             algorithms=[settings.jwt_algorithm],
             options={"require": ["exp", "sub"]},
+            leeway=CLOCK_SKEW_LEEWAY_SECONDS,
         )
         if payload.get("type") != "access":
             return None

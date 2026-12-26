@@ -1,3 +1,5 @@
+import ExplanationList from "./ExplanationList";
+
 const STYLE = {
   ACCEPTED: "bg-green-100 text-green-800",
   WRONG_ANSWER: "bg-red-100 text-red-800",
@@ -38,6 +40,8 @@ function Block({ title, text }) {
 
 export default function ResultsPanel({ result }) {
   const passed = result.results.filter((r) => r.verdict === "ACCEPTED").length;
+  const failedAndDone =
+    result.status === "DONE" && result.final_verdict && result.final_verdict !== "ACCEPTED";
 
   return (
     <section className="space-y-3 rounded border bg-white p-4" aria-live="polite">
@@ -102,6 +106,9 @@ export default function ResultsPanel({ result }) {
           );
         })}
       </ul>
+
+      {failedAndDone && result.id && <ExplanationList submissionId={result.id} />}
+
       <p className="text-xs text-gray-500">
         Time is measured around your code (container start-up excluded). Memory is the peak used.
       </p>

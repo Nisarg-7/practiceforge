@@ -88,3 +88,22 @@ Messages (JSON): `{"type":"snapshot","status","final_verdict","attempts","cases"
 `{"type":"status","status":"RUNNING","attempts"}`, `{"type":"case","position","is_hidden","verdict","time_ms"}`,
 `{"type":"done","status","final_verdict"}` (the server then closes), and `{"type":"ping"}`.
 Close codes: 1008 invalid ticket, origin or submission; 1013 too many connections; 1011 server problem.
+
+## Explanations
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /submissions/{id}/explanations | owner (APPROVED only), problem author and Admin (all) | Text only; hidden-test explanations are generic. Other users get 404 and an audit row. |
+
+## Review (Instructor and Admin)
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /review/explanations?status=PENDING | I (own problems), A (all) | AI explanations only, paginated. No student identity. |
+| GET | /review/explanations/{id} | I (own problem), A | Adds the student's code and the failed test. Others get 404 and an audit row. |
+| PATCH | /review/explanations/{id} | I (own problem), A | Body `{"decision": "APPROVE" or "REJECT"}`. Template rows give 409. A repeated decision is a no-op. |
+
+## Inline comments
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /submissions/{id}/comments | owner, problem author, Admin | Returns `{"can_comment": bool, "items": [...]}`. Items show the reviewer's role, never an email. Others get 404 and an audit row. |
+| POST | /submissions/{id}/comments | problem author, Admin | Body `{"line_number", "body"}`. 400 if the line does not exist or there are already 100 comments. Students get 403. |
+| DELETE | /comments/{id} | comment author, Admin | The submission's owner gets 403. Strangers get 404 (same message as for a missing comment). |

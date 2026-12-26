@@ -38,6 +38,16 @@ export default function Layout() {
                 Author
               </NavLink>
             )}
+            {isAuthor && (
+              <NavLink to="/review" className={linkClass}>
+                Review
+              </NavLink>
+            )}
+            {user.role === "ADMIN" && (
+              <NavLink to="/admin/sandbox" className={linkClass}>
+                System
+              </NavLink>
+            )}
           </div>
           <div className="flex items-center gap-3 text-sm">
             <span className="text-gray-600">

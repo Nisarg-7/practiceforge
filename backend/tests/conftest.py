@@ -66,3 +66,10 @@ def quiet_live_events(monkeypatch: pytest.MonkeyPatch) -> None:
     """Grading tests must not broadcast on the real Redis (a running worker page might
     be listening). Event tests install their own recorder or use the real function."""
     monkeypatch.setattr("app.services.submission_runner.publish_event", lambda *args, **kwargs: True)
+
+
+@pytest.fixture(autouse=True)
+def no_ai_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never call a model, even if your .env sets AI_PROVIDER. AI tests install
+    their own provider."""
+    monkeypatch.setattr(settings, "ai_provider", "none")
