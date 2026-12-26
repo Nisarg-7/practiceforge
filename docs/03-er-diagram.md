@@ -142,3 +142,5 @@ erDiagram
 `AI_EXPLANATIONS` also has `fallback_reason` (string, nullable). It stores why the template was used (for example `ai_not_configured`, later `timeout`, `malformed`, `low_confidence`). `test_result_id` is unique: one explanation per test result.
 
 Day 26: the unique key of `AI_EXPLANATIONS` is now (`test_result_id`, `source`). A failed test can have one template row and one AI row.
+
+Day 29: `REVIEW_COMMENTS.author_id` is nullable (`ON DELETE SET NULL`), so a comment survives the deletion of its reviewer. Comments are deleted with their submission (`ON DELETE CASCADE`). `line_number` is at least 1 and `body` is 1 to 2000 characters, enforced by CHECK constraints. The API also checks that the line exists.
