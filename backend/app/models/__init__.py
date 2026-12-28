@@ -7,6 +7,7 @@ from app.models.review_comment import ReviewComment
 from app.models.submission import Submission, SubmissionKind, SubmissionStatus, Verdict
 from app.models.test_case import ProblemTestCase
 from app.models.topic import ProblemTopic, Topic
+from app.models.topic_mastery import TopicMastery
 from app.models.user import Role, User
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "SubmissionKind",
     "SubmissionStatus",
     "Topic",
+    "TopicMastery",
     "User",
     "Verdict",
 ]
