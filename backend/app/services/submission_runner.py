@@ -9,6 +9,8 @@ Verdicts still come only from app.services.grading (deterministic code, never AI
 After every step a small status event is published for the live WebSocket (best effort).
 After grading, a help explanation is created for the first failing test (best effort too:
 a problem there can never change the verdict or fail the grading).
+When a submission becomes DONE, the student's topic mastery is updated in the SAME
+transaction (in a savepoint, so a problem there can never change the verdict either).
 """
 
 import logging
@@ -27,6 +29,7 @@ from app.models.test_case import ProblemTestCase
 from app.services.events import publish_event
 from app.services.explanations import create_explanation
 from app.services.grading import GradingInfrastructureError, final_verdict, grade_case
+from app.services.mastery import apply_submission
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +44,23 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _update_mastery(db: Session, submission: Submission) -> None:
+    """Best effort. The savepoint is rolled back if anything fails, and the verdict stays.
+    `python -m app.scripts.rebuild_mastery` can repair the numbers later."""
+    try:
+        with db.begin_nested():
+            apply_submission(db, submission)
+    except Exception:
+        logger.exception("Could not update mastery for submission %s", submission.id)
+
+
 def _finish(db: Session, submission: Submission, status: SubmissionStatus, verdict: Verdict | None) -> None:
     submission.status = status
     submission.final_verdict = verdict
     submission.finished_at = _now()
     submission.last_activity_at = None  # finished: nobody is working on it any more
+    if status == SubmissionStatus.DONE:
+        _update_mastery(db, submission)  # same transaction as the DONE status
     db.commit()
     publish_event(
         submission.id,
