@@ -107,3 +107,8 @@ Close codes: 1008 invalid ticket, origin or submission; 1013 too many connection
 | GET | /submissions/{id}/comments | owner, problem author, Admin | Returns `{"can_comment": bool, "items": [...]}`. Items show the reviewer's role, never an email. Others get 404 and an audit row. |
 | POST | /submissions/{id}/comments | problem author, Admin | Body `{"line_number", "body"}`. 400 if the line does not exist or there are already 100 comments. Students get 403. |
 | DELETE | /comments/{id} | comment author, Admin | The submission's owner gets 403. Strangers get 404 (same message as for a missing comment). |
+
+## Analytics
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /analytics/mastery | any (own data only) | `{"topics": [{"topic","attempts","failures","mastery_score","level","updated_at"}], "weakest_topic"}`, weakest first. `level` is `not_enough_data`, `weak`, `developing` or `strong`. |
