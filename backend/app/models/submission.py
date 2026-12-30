@@ -17,19 +17,19 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 
-class SubmissionKind(str, enum.Enum):
+class SubmissionKind(str, enum.Enum): #type: ignore 
     RUN = "RUN"  # visible tests only, does not count toward mastery
     SUBMIT = "SUBMIT"  # all tests
 
 
-class SubmissionStatus(str, enum.Enum):
+class SubmissionStatus(str, enum.Enum): #type: ignore 
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     DONE = "DONE"
     FAILED_INTERNAL = "FAILED_INTERNAL"
 
 
-class Verdict(str, enum.Enum):
+class Verdict(str, enum.Enum): #type: ignore 
     ACCEPTED = "ACCEPTED"
     WRONG_ANSWER = "WRONG_ANSWER"
     TIME_LIMIT = "TIME_LIMIT"
@@ -46,6 +46,8 @@ class Submission(Base):
         Index("ix_submissions_user_created", "user_id", "created_at"),
         # Used by the recovery loop to find stuck submissions quickly.
         Index("ix_submissions_status_activity", "status", "last_activity_at"),
+        # Used by the progress analytics: one student's finished Submit rows in time order.
+        Index("ix_submissions_user_kind_finished", "user_id", "kind", "status", "finished_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -62,7 +64,7 @@ class Submission(Base):
     status: Mapped[SubmissionStatus] = mapped_column(
         Enum(SubmissionStatus, native_enum=False, length=20),
         default=SubmissionStatus.QUEUED,
-        server_default=SubmissionStatus.QUEUED.name,
+        server_default=SubmissionStatus.QUEUED.name, #type: ignore 
         index=True,
     )
     final_verdict: Mapped[Verdict | None] = mapped_column(
