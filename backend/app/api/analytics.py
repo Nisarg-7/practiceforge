@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -7,8 +7,9 @@ from app.db.session import get_db
 from app.models.topic import Topic
 from app.models.topic_mastery import TopicMastery
 from app.models.user import User
-from app.schemas.analytics import MasteryOut, TopicMasteryOut
+from app.schemas.analytics import MasteryOut, ProgressOut, TopicMasteryOut
 from app.services.mastery import level_for
+from app.services.progress import build_progress
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -37,3 +38,14 @@ def get_mastery(user: User = Depends(get_current_user), db: Session = Depends(ge
     ]
     weakest = next((item.topic for item in items if item.level != "not_enough_data"), None)
     return MasteryOut(topics=items, weakest_topic=weakest)
+
+
+@router.get("/progress", response_model=ProgressOut)
+def get_progress(
+    days: int = Query(30, ge=7, le=365),  # only the window of the daily activity list
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProgressOut:
+    """Your own progress: totals, a rolling success-rate trend, daily activity and, per topic,
+    your first results compared with your latest. Computed in SQL for the logged-in user only."""
+    return build_progress(db, user.id, days)
