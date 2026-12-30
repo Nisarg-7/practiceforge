@@ -19,3 +19,24 @@
 | `GET /analytics/mastery` filters by the logged-in user only | No way to ask for another student's data |
 
 Limitation: the score is a heuristic. It says "recent results on this topic are going badly", not "you do not understand it". A topic with fewer than 3 attempts is never labelled.
+
+## Progress dashboard (Day 31)
+
+`GET /analytics/progress?days=30` is computed in SQL for the logged-in student only (`app/services/progress.py`). The same fairness rules apply: only finished SUBMIT rows with a verdict count.
+
+| Part | SQL technique | Meaning |
+|---|---|---|
+| summary | aggregates with `FILTER` and `COUNT(DISTINCT ...)` | submits, accepted, problems attempted and solved |
+| trend | `row_number()` and `avg(...) OVER (ORDER BY finished_at ROWS BETWEEN 9 PRECEDING AND CURRENT ROW)` | acceptance rate of each submit and the 9 before it. The window runs over the whole history, then the latest 100 points are returned |
+| daily | `GROUP BY` UTC day, window set by `days` (7 to 365) | submits and accepted per day |
+| topics | two `row_number()` partitions per topic (oldest first, newest first) plus `FILTER` | acceptance rate of the first 3 results versus the latest 3 |
+
+Topic status needs at least 6 attempts, so the two samples never overlap. A change of 20 percentage points or more is "improving" or "declining", otherwise "steady".
+
+| Rule | Why |
+|---|---|
+| Plain SQL with bound parameters; only our own integer constants are placed in the text | No SQL injection route |
+| The user id comes from the token, never from a parameter | Nobody can read another student's progress |
+| Index (`user_id`, `kind`, `status`, `finished_at`) | One student's finished Submit rows in time order. On a small table PostgreSQL may still prefer a sequential scan, which is correct. The index matters as the table grows. |
+
+Limitations: the numbers describe recent results, not understanding. A rate based on 3 results is noisy, which is why small samples are labelled "not enough data".

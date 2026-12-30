@@ -112,3 +112,5 @@ Close codes: 1008 invalid ticket, origin or submission; 1013 too many connection
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET | /analytics/mastery | any (own data only) | `{"topics": [{"topic","attempts","failures","mastery_score","level","updated_at"}], "weakest_topic"}`, weakest first. `level` is `not_enough_data`, `weak`, `developing` or `strong`. |
+
+| GET | /analytics/progress?days=30 | any (own data only) | `{"days","trend_window","summary","trend","daily","topics"}`. `days` is 7 to 365 and only sets the window of `daily`. The `trend` has at most 100 points, oldest first. Each topic has `first_rate`, `latest_rate`, `change` and `status` (`improving`, `declining`, `steady`, `not_enough_data`). |
