@@ -1,6 +1,7 @@
 from app.models.ai_explanation import AiExplanation, ExplanationSource, ReviewStatus
 from app.models.audit_log import AuditLog, AuditOutcome
 from app.models.case_result import CaseResult
+from app.models.notification import Notification, NotificationType
 from app.models.problem import Difficulty, Problem
 from app.models.refresh_token import RefreshToken
 from app.models.review_comment import ReviewComment
@@ -17,6 +18,8 @@ __all__ = [
     "CaseResult",
     "Difficulty",
     "ExplanationSource",
+    "Notification",
+    "NotificationType",
     "Problem",
     "ProblemTestCase",
     "ProblemTopic",
