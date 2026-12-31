@@ -146,3 +146,5 @@ Day 26: the unique key of `AI_EXPLANATIONS` is now (`test_result_id`, `source`).
 Day 29: `REVIEW_COMMENTS.author_id` is nullable (`ON DELETE SET NULL`), so a comment survives the deletion of its reviewer. Comments are deleted with their submission (`ON DELETE CASCADE`). `line_number` is at least 1 and `body` is 1 to 2000 characters, enforced by CHECK constraints. The API also checks that the line exists.
 
 Day 30: `TOPIC_MASTERY` has the composite key (`user_id`, `topic_id`), both `ON DELETE CASCADE`. CHECK constraints keep attempts at least 0, failures between 0 and attempts, and the score between 0 and 100. An index on (`user_id`, `mastery_score`) serves the "weakest topics" query.
+
+Day 32: `NOTIFICATIONS` (`user_id` cascade, `type`, `message` 1 to 500 characters, `link` internal path or null, `dedupe_key` nullable, `read_at` null while unread). A partial unique index on (`user_id`, `dedupe_key`) where unread allows one unread notification per key. CHECK constraints guard the message length and the link shape.

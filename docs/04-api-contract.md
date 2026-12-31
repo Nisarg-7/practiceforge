@@ -114,3 +114,17 @@ Close codes: 1008 invalid ticket, origin or submission; 1013 too many connection
 | GET | /analytics/mastery | any (own data only) | `{"topics": [{"topic","attempts","failures","mastery_score","level","updated_at"}], "weakest_topic"}`, weakest first. `level` is `not_enough_data`, `weak`, `developing` or `strong`. |
 
 | GET | /analytics/progress?days=30 | any (own data only) | `{"days","trend_window","summary","trend","daily","topics"}`. `days` is 7 to 365 and only sets the window of `daily`. The `trend` has at most 100 points, oldest first. Each topic has `first_rate`, `latest_rate`, `change` and `status` (`improving`, `declining`, `steady`, `not_enough_data`). |
+
+## Notifications
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /notifications?unread_only=false&page=1&page_size=20 | any (own) | `{"items","total","unread","page","page_size"}`, newest first, page size 1 to 50 |
+| GET | /notifications/unread-count | any (own) | `{"unread": n}` |
+| PATCH | /notifications/{id}/read | owner | Idempotent. Another user's or a missing id gives the same 404 (the first is audited). |
+| POST | /notifications/read-all | any (own) | `{"marked": n}` |
+
+## Audit log (Admin), additions
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /admin/audit-logs | A | Each item now also has `user_email` (null when no user is known) |
+| GET | /admin/audit-logs/actions | A | Sorted list of distinct action names (at most 200) |
