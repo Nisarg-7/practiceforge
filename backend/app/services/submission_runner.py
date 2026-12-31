@@ -9,8 +9,9 @@ Verdicts still come only from app.services.grading (deterministic code, never AI
 After every step a small status event is published for the live WebSocket (best effort).
 After grading, a help explanation is created for the first failing test (best effort too:
 a problem there can never change the verdict or fail the grading).
-When a submission becomes DONE, the student's topic mastery is updated in the SAME
-transaction (in a savepoint, so a problem there can never change the verdict either).
+When a submission finishes, in the SAME transaction (each in a savepoint, so a problem there
+can never change the verdict): a SUBMIT updates the student's topic mastery, and the student
+gets a notification.
 """
 
 import logging
@@ -23,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.case_result import CaseResult
+from app.models.notification import NotificationType
 from app.models.problem import Problem
 from app.models.submission import Submission, SubmissionKind, SubmissionStatus, Verdict
 from app.models.test_case import ProblemTestCase
@@ -30,6 +32,7 @@ from app.services.events import publish_event
 from app.services.explanations import create_explanation
 from app.services.grading import GradingInfrastructureError, final_verdict, grade_case
 from app.services.mastery import apply_submission
+from app.services.notifications import add_notification, failed_message, graded_message
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +57,39 @@ def _update_mastery(db: Session, submission: Submission) -> None:
         logger.exception("Could not update mastery for submission %s", submission.id)
 
 
+def _notify_student(
+    db: Session, submission: Submission, status: SubmissionStatus, verdict: Verdict | None
+) -> None:
+    """Best effort, same transaction as the status change. Only SUBMIT notifies (a Run is
+    shown live on screen). The dedupe key and the 'finished once' rule prevent duplicates."""
+    if submission.kind != SubmissionKind.SUBMIT:
+        return
+    try:
+        with db.begin_nested():
+            title = db.scalar(select(Problem.title).where(Problem.id == submission.problem_id)) or ""
+            link = f"/submissions/{submission.id}"
+            if status == SubmissionStatus.DONE and verdict is not None:
+                add_notification(
+                    db,
+                    user_id=submission.user_id,
+                    type=NotificationType.SUBMISSION_GRADED,
+                    message=graded_message(title, verdict),
+                    link=link,
+                    dedupe_key=f"graded:{submission.id}",
+                )
+            elif status == SubmissionStatus.FAILED_INTERNAL:
+                add_notification(
+                    db,
+                    user_id=submission.user_id,
+                    type=NotificationType.SUBMISSION_FAILED,
+                    message=failed_message(title),
+                    link=link,
+                    dedupe_key=f"failed:{submission.id}",
+                )
+    except Exception:
+        logger.exception("Could not create a notification for submission %s", submission.id)
+
+
 def _finish(db: Session, submission: Submission, status: SubmissionStatus, verdict: Verdict | None) -> None:
     submission.status = status
     submission.final_verdict = verdict
@@ -61,6 +97,7 @@ def _finish(db: Session, submission: Submission, status: SubmissionStatus, verdi
     submission.last_activity_at = None  # finished: nobody is working on it any more
     if status == SubmissionStatus.DONE:
         _update_mastery(db, submission)  # same transaction as the DONE status
+    _notify_student(db, submission, status, verdict)  # same transaction as well
     db.commit()
     publish_event(
         submission.id,

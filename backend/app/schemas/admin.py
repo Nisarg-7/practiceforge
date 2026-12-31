@@ -27,6 +27,7 @@ class AuditLogOut(BaseModel):
 
     id: uuid.UUID
     user_id: uuid.UUID | None
+    user_email: str | None  # None for rows with no known user (for example an unknown email at login)
     action: str
     target_type: str | None
     target_id: str | None

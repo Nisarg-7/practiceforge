@@ -15,6 +15,8 @@ from app.services.audit import log_event
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
+MAX_ACTIONS = 200
+
 
 @router.get("/users", response_model=UserPage)
 def list_users(
@@ -84,6 +86,16 @@ def change_role(
     return user
 
 
+@router.get("/audit-logs/actions", response_model=list[str])
+def list_audit_actions(
+    _admin: User = Depends(require_admin), db: Session = Depends(get_db)
+) -> list[str]:
+    """The distinct action names in the log (for a filter dropdown). Bounded, and sorted here
+    so the order does not depend on the database's text-sorting rules."""
+    actions = db.scalars(select(AuditLog.action).distinct().limit(MAX_ACTIONS)).all()
+    return sorted(set(actions))
+
+
 @router.get("/audit-logs", response_model=AuditLogPage)
 def list_audit_logs(
     user_id: uuid.UUID | None = None,
@@ -96,7 +108,8 @@ def list_audit_logs(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AuditLogPage:
-    query = select(AuditLog)
+    # LEFT JOIN: rows without a known user (for example a login with an unknown email) still appear.
+    query = select(AuditLog, User.email).outerjoin(User, User.id == AuditLog.user_id)
     count_query = select(func.count()).select_from(AuditLog)
 
     conditions = []
@@ -115,14 +128,23 @@ def list_audit_logs(
         count_query = count_query.where(condition)
 
     total = db.scalar(count_query) or 0
-    rows = db.scalars(
+    rows = db.execute(
         query.order_by(AuditLog.created_at.desc(), AuditLog.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
-    return AuditLogPage(
-        items=[AuditLogOut.model_validate(r) for r in rows],
-        total=total,
-        page=page,
-        page_size=page_size,
-    )
+    items = [
+        AuditLogOut(
+            id=log.id,
+            user_id=log.user_id,
+            user_email=email,
+            action=log.action,
+            target_type=log.target_type,
+            target_id=log.target_id,
+            outcome=log.outcome,
+            ip_address=log.ip_address,
+            created_at=log.created_at,
+        )
+        for log, email in rows
+    ]
+    return AuditLogPage(items=items, total=total, page=page, page_size=page_size)

@@ -12,6 +12,7 @@ from app.api.auth import router as auth_router
 from app.api.comments import router as comments_router
 from app.api.explanations import router as explanations_router
 from app.api.health import router as health_router
+from app.api.notifications import router as notifications_router
 from app.api.problems import router as problems_router
 from app.api.review import router as review_router
 from app.api.submissions import router as submissions_router
@@ -23,8 +24,8 @@ from app.core.errors import http_error_handler, validation_error_handler
 
 app = FastAPI(title="PracticeForge API", version="0.6.0-dev")
 
-app.add_exception_handler(StarletteHTTPException, http_error_handler) #type: ignore
-app.add_exception_handler(RequestValidationError, validation_error_handler) #type: ignore 
+app.add_exception_handler(StarletteHTTPException, http_error_handler) #type: ignore 
+app.add_exception_handler(RequestValidationError, validation_error_handler) #type: ignore
 
 
 @app.middleware("http")
@@ -60,4 +61,5 @@ app.include_router(explanations_router, prefix="/api/v1")
 app.include_router(review_router, prefix="/api/v1")
 app.include_router(comments_router, prefix="/api/v1")
 app.include_router(analytics_router, prefix="/api/v1")
+app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(ws_router, prefix="/api/v1")
