@@ -2,11 +2,13 @@ import { Link, Navigate, Route, Routes } from "react-router-dom";
 
 import ProtectedRoute from "./auth/ProtectedRoute";
 import Layout from "./components/Layout";
+import AdminAuditPage from "./pages/AdminAuditPage";
 import AdminSandboxPage from "./pages/AdminSandboxPage";
 import AuthorDashboardPage from "./pages/AuthorDashboardPage";
 import CreateProblemPage from "./pages/CreateProblemPage";
 import DashboardPage from "./pages/DashboardPage";
 import LoginPage from "./pages/LoginPage";
+import NotificationsPage from "./pages/NotificationsPage";
 import ProblemDetailPage from "./pages/ProblemDetailPage";
 import ProblemsPage from "./pages/ProblemsPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -38,6 +40,7 @@ export default function App() {
           <Route path="/problems/:id" element={<ProblemDetailPage />} />
           <Route path="/submissions" element={<SubmissionsPage />} />
           <Route path="/submissions/:id" element={<SubmissionDetailPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
         </Route>
       </Route>
 
@@ -53,6 +56,7 @@ export default function App() {
       <Route element={<ProtectedRoute roles={["ADMIN"]} />}>
         <Route element={<Layout />}>
           <Route path="/admin/sandbox" element={<AdminSandboxPage />} />
+          <Route path="/admin/audit" element={<AdminAuditPage />} />
         </Route>
       </Route>
 
