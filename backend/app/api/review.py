@@ -11,12 +11,14 @@ from app.db.session import get_db
 from app.models.ai_explanation import AiExplanation, ExplanationSource, ReviewStatus
 from app.models.audit_log import AuditOutcome
 from app.models.case_result import CaseResult
+from app.models.notification import NotificationType
 from app.models.problem import Problem
 from app.models.submission import Submission
 from app.models.test_case import ProblemTestCase
 from app.models.user import Role, User
 from app.schemas.review import ReviewDecision, ReviewDetail, ReviewItem, ReviewPage
 from app.services.audit import log_event
+from app.services.notifications import approved_message, notify_best_effort
 
 router = APIRouter(prefix="/review", tags=["review"])
 
@@ -150,4 +152,14 @@ def decide(
             target_type="explanation",
             target_id=str(exp.id),
         )
+        # Only an approval is news for the student (they now see the AI text). A rejection is silent.
+        if new_status == ReviewStatus.APPROVED and submission.user_id != user.id:
+            notify_best_effort(
+                db,
+                user_id=submission.user_id,
+                type=NotificationType.EXPLANATION_APPROVED,
+                message=approved_message(problem.title),
+                link=f"/submissions/{submission.id}",
+                dedupe_key=f"approved:{exp.id}",
+            )
     return _item(exp, result, case, submission, problem)

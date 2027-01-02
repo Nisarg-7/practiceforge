@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/useAuth";
+import NotificationBell from "./NotificationBell";
 
 const linkClass = ({ isActive }) =>
   `rounded px-2 py-1 ${isActive ? "bg-gray-900 text-white" : "hover:bg-gray-100"}`;
@@ -48,8 +49,14 @@ export default function Layout() {
                 System
               </NavLink>
             )}
+            {user.role === "ADMIN" && (
+              <NavLink to="/admin/audit" className={linkClass}>
+                Audit
+              </NavLink>
+            )}
           </div>
           <div className="flex items-center gap-3 text-sm">
+            <NotificationBell />
             <span className="text-gray-600">
               {user.email} <span className="rounded bg-gray-100 px-2 py-0.5">{user.role}</span>
             </span>

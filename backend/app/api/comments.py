@@ -8,12 +8,14 @@ from app.api.deps import get_current_user, require_instructor_or_admin
 from app.api.problems import _can_manage
 from app.db.session import get_db
 from app.models.audit_log import AuditOutcome
+from app.models.notification import NotificationType
 from app.models.problem import Problem
 from app.models.review_comment import ReviewComment
 from app.models.submission import Submission
 from app.models.user import Role, User
 from app.schemas.comment import CommentCreate, CommentList, CommentOut
 from app.services.audit import log_event
+from app.services.notifications import comment_message, notify_best_effort
 
 router = APIRouter(tags=["comments"])
 
@@ -90,7 +92,7 @@ def create_comment(
     user: User = Depends(require_instructor_or_admin),
     db: Session = Depends(get_db),
 ) -> CommentOut:
-    submission, _, manage = _load_submission(db, request, user, submission_id, "comment.create")
+    submission, problem, manage = _load_submission(db, request, user, submission_id, "comment.create")
     if not manage:
         # An Instructor who owns this submission but not the problem may read, not write.
         _audit(db, request, user, "comment.create", AuditOutcome.DENIED, str(submission_id))
@@ -114,6 +116,17 @@ def create_comment(
     db.commit()
     db.refresh(comment)
     _audit(db, request, user, "comment.create", AuditOutcome.ALLOWED, str(comment.id))
+
+    if submission.user_id != user.id:
+        # One unread notification per submission, however many comments arrive (dedupe key).
+        notify_best_effort(
+            db,
+            user_id=submission.user_id,
+            type=NotificationType.REVIEW_COMMENT,
+            message=comment_message(problem.title),
+            link=f"/submissions/{submission.id}",
+            dedupe_key=f"comment:{submission.id}",
+        )
     return _out(comment, user.role, user)
 
 
