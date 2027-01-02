@@ -128,3 +128,11 @@ Close codes: 1008 invalid ticket, origin or submission; 1013 too many connection
 |---|---|---|---|
 | GET | /admin/audit-logs | A | Each item now also has `user_email` (null when no user is known) |
 | GET | /admin/audit-logs/actions | A | Sorted list of distinct action names (at most 200) |
+
+## Exports and login limits (Day 33)
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | /analytics/report.csv | any (own data only) | `n, finished_at_utc, problem, topics, verdict`. Finished SUBMIT rows, oldest first, at most 5,000 (newest kept). Formula-safe. |
+| GET | /admin/audit-logs/export.csv | A | `time_utc, user_email, action, outcome, target_type, target_id, ip_address`. Same filters as the list. Newest first, at most 10,000. Audited. |
+
+`POST /auth/login` now returns `429` with `Retry-After` after too many attempts (default 10 per minute per email and 30 per minute per IP), and `503` if the limiter cannot reach Redis.

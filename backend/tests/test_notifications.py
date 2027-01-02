@@ -209,9 +209,7 @@ def test_read_all_only_touches_your_own() -> None:
     first = client.post(f"{NOTES}/read-all", headers=bearer(one.token))
     assert first.status_code == 200 and first.json() == {"marked": 2}
     assert unread(one) == 0 and unread(two) == 1
-    assert client.post(f"{NOTES}/read-all", headers=bearer(one.token)).json() == {"marked": 0}
-
-
+    assert client.post(f"{NOTES}/read-all", headers=bearer(one.token)).json() == {"marked": 0}    
 # ---------- listing ----------
 
 def test_list_order_filter_and_paging() -> None:
