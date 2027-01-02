@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 
 import { listAuditActions, listAuditLogs } from "../api/admin";
 import { getErrorMessage } from "../api/client";
+import { downloadAuditLog } from "../api/reports";
 
 const PAGE_SIZE = 25;
 const EMPTY = { action: "", outcome: "", from: "", to: "", userId: "" };
 
-function buildParams(filters, page) {
-  const params = { page, page_size: PAGE_SIZE };
+function buildFilterParams(filters) {
+  const params = {};
   if (filters.action) params.action = filters.action;
   if (filters.outcome) params.outcome = filters.outcome;
   if (filters.userId.trim()) params.user_id = filters.userId.trim();
@@ -23,6 +24,8 @@ export default function AdminAuditPage() {
   const [page, setPage] = useState(1);
   const [reloadKey, setReloadKey] = useState(0);
   const [result, setResult] = useState(null); // { key, data, error }
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
 
   const requestKey = JSON.stringify([filters, page, reloadKey]);
 
@@ -34,7 +37,7 @@ export default function AdminAuditPage() {
 
   useEffect(() => {
     let cancelled = false;
-    listAuditLogs(buildParams(filters, page))
+    listAuditLogs({ ...buildFilterParams(filters), page, page_size: PAGE_SIZE })
       .then((data) => {
         if (!cancelled) setResult({ key: requestKey, data, error: "" });
       })
@@ -62,22 +65,49 @@ export default function AdminAuditPage() {
     setPage(1);
   }
 
+  async function handleExport() {
+    setExportError("");
+    setExporting(true);
+    try {
+      await downloadAuditLog(buildFilterParams(filters)); // the filters that are currently applied
+    } catch (err) {
+      setExportError(getErrorMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const field = "mt-1 w-full rounded border px-2 py-1";
 
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">Audit log</h1>
-        <button
-          onClick={() => setReloadKey((key) => key + 1)}
-          className="rounded border px-3 py-1 text-sm hover:bg-gray-100"
-        >
-          Refresh
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={handleExport}
+            disabled={exporting}
+            className="rounded border px-3 py-1 text-sm hover:bg-gray-100 disabled:opacity-50"
+          >
+            {exporting ? "Preparing…" : "Export CSV"}
+          </button>
+          <button
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="rounded border px-3 py-1 text-sm hover:bg-gray-100"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
       <p className="text-sm text-gray-600">
-        Who did what, including denied access. Use the Outcome filter on Denied to see security events.
+        Who did what, including denied access. Use the Outcome filter on Denied to see security events. The
+        export uses the filters you applied (newest first, at most 10,000 rows) and is itself logged.
       </p>
+      {exportError && (
+        <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">
+          {exportError}
+        </p>
+      )}
 
       <form onSubmit={applyFilters} className="grid gap-3 rounded border bg-white p-3 text-sm sm:grid-cols-5">
         <label>

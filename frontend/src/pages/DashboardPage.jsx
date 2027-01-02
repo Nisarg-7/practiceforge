@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { getMastery, getProgress } from "../api/analytics";
 import { getErrorMessage } from "../api/client";
+import { downloadProgressReport } from "../api/reports";
 import { listSubmissions } from "../api/submissions";
 import MasteryBars from "../components/MasteryBars";
 import { Badge } from "../components/ResultsPanel";
@@ -76,6 +77,8 @@ function DailyBars({ daily }) {
 export default function DashboardPage() {
   const [days, setDays] = useState(30);
   const [result, setResult] = useState(null); // { key, progress, mastery, recent }
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
 
   const requestKey = String(days);
 
@@ -100,6 +103,18 @@ export default function DashboardPage() {
     };
   }, [days, requestKey]);
 
+  async function handleDownload() {
+    setDownloadError("");
+    setDownloading(true);
+    try {
+      await downloadProgressReport();
+    } catch (err) {
+      setDownloadError(getErrorMessage(err));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   if (result?.key !== requestKey) return <p className="text-gray-500">Loading…</p>;
 
   const summary = result.progress.data?.summary;
@@ -107,7 +122,21 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Dashboard</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <button
+          onClick={handleDownload}
+          disabled={downloading}
+          className="rounded border bg-white px-3 py-1 text-sm hover:bg-gray-100 disabled:opacity-50"
+        >
+          {downloading ? "Preparing…" : "Download report (CSV)"}
+        </button>
+      </div>
+      {downloadError && (
+        <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700">
+          {downloadError}
+        </p>
+      )}
 
       {summary && (
         <div className="grid gap-3 sm:grid-cols-4">
