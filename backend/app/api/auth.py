@@ -1,3 +1,4 @@
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -25,7 +26,8 @@ from app.schemas.auth import (
     TokenResponse,
     UserOut,
 )
-from app.services.audit import log_event
+from app.services import rate_limit
+from app.services.audit import client_ip, log_event
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -45,6 +47,35 @@ def _invalid_refresh() -> HTTPException:
         status_code=401,
         detail="Invalid or expired refresh token",
         headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _enforce_login_limits(db: Session, request: Request, email: str) -> None:
+    """Brute-force protection. Every login ATTEMPT counts (successful or not).
+
+    - per client IP address: stops one machine from trying many accounts
+    - per email address: stops many guesses against one account. It applies to any email,
+      real or not, with the same message, so it reveals nothing about which accounts exist.
+    Only a hash of the email goes into Redis, never the address itself.
+    """
+    rate_limit.enforce_anonymous(
+        db,
+        request,
+        "login_ip",
+        client_ip(request) or "unknown",
+        settings.rate_limit_login_per_ip_per_minute,
+        message="Too many login attempts.",
+        audit_action="auth.login_rate_limited",
+    )
+    email_key = hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
+    rate_limit.enforce_anonymous(
+        db,
+        request,
+        "login_email",
+        email_key,
+        settings.rate_limit_login_per_email_per_minute,
+        message="Too many login attempts.",
+        audit_action="auth.login_rate_limited",
     )
 
 
@@ -92,6 +123,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
 
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)) -> TokenResponse:
+    _enforce_login_limits(db, request, body.email)  # before any password work
     user = db.scalar(select(User).where(User.email == body.email))
 
     if user is None:

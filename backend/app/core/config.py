@@ -36,10 +36,12 @@ class Settings(BaseSettings):
     recovery_interval_seconds: int = 30
     # A QUEUED submission older than this gets its job re-created if the job was lost.
     queued_grace_seconds: int = 30
-    # Rate limits, per user per minute.
-    rate_limit_submissions_per_minute: int = 10  # Run and Submit share this budget
-    rate_limit_ai_per_minute: int = 20  # AI explanation calls
-    rate_limit_ws_tickets_per_minute: int = 30
+    # Rate limits, per minute.
+    rate_limit_submissions_per_minute: int = 10  # per user: Run and Submit share this budget
+    rate_limit_ai_per_minute: int = 20  # per user: AI explanation calls
+    rate_limit_ws_tickets_per_minute: int = 30  # per user
+    rate_limit_login_per_email_per_minute: int = 10  # per email address (real or not)
+    rate_limit_login_per_ip_per_minute: int = 30  # per client IP address
     # AI layer. "none" = template explanations only. "fake" = a canned demo provider
     # (development only). "openai_compatible" = any host with a /chat/completions endpoint.
     ai_provider: Literal["none", "fake", "openai_compatible"] = "none"
@@ -80,6 +82,8 @@ class Settings(BaseSettings):
         "rate_limit_submissions_per_minute",
         "rate_limit_ai_per_minute",
         "rate_limit_ws_tickets_per_minute",
+        "rate_limit_login_per_email_per_minute",
+        "rate_limit_login_per_ip_per_minute",
     )
     @classmethod
     def sensible_rate_limit(cls, value: int) -> int:
